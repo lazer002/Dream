@@ -36,7 +36,7 @@ const rawBaseQuery = fetchBaseQuery({
 
   // Token renewed shortly before expiry (auth calls use it as-is).
   prepareHeaders: async (headers, { endpoint }) => {
-    const token = /^(login|register|googleLogin|refreshToken)$/.test(endpoint || "")
+    const token = /^(login|register|googleLogin|refreshToken|sendLoginCode|verifyLoginCode)$/.test(endpoint || "")
       ? getAccessToken()
       : await freshAccessToken();
 
@@ -113,6 +113,8 @@ export const api = createApi({
    "AdminStats",
     "Returns",
     "Coupons",
+    "AdminEmails",
+    "AdminCustomers",
   ],
 
   keepUnusedDataFor: 300,
@@ -372,6 +374,29 @@ getProductsByIds: builder.query({
           email,
           password,
         },
+      }),
+
+      invalidatesTags: [
+        "User",
+        "Wishlist",
+        "Cart",
+      ],
+    }),
+
+    // Email-code sign-in (same routes the mobile app uses).
+    sendLoginCode: builder.mutation({
+      query: ({ email }) => ({
+        url: "/auth/otp/send",
+        method: "POST",
+        body: { email },
+      }),
+    }),
+
+    verifyLoginCode: builder.mutation({
+      query: ({ email, otp }) => ({
+        url: "/auth/otp/verify",
+        method: "POST",
+        body: { email, otp },
       }),
 
       invalidatesTags: [
@@ -1293,6 +1318,58 @@ deleteAdminCoupon: builder.mutation({
   invalidatesTags: [{ type: "Coupons", id: "LIST" }],
 }),
 
+// ======================================================
+// admin emails (log, resend, send to customers) + customers
+// ======================================================
+getAdminEmails: builder.query({
+  query: (params = {}) => ({ url: "/admin/emails", params }),
+  providesTags: [{ type: "AdminEmails", id: "LIST" }],
+}),
+
+getEmailTemplates: builder.query({
+  query: () => "/admin/emails/templates",
+  transformResponse: (response) => response?.templates || [],
+}),
+
+getEmailCampaigns: builder.query({
+  query: () => "/admin/emails/campaigns",
+  transformResponse: (response) => response?.items || [],
+  providesTags: [{ type: "AdminEmails", id: "CAMPAIGNS" }],
+}),
+
+resendEmails: builder.mutation({
+  query: (body) => ({ url: "/admin/emails/resend", method: "POST", body }),
+  invalidatesTags: [{ type: "AdminEmails", id: "LIST" }, { type: "AdminEmails", id: "CAMPAIGNS" }],
+}),
+
+sendOrderEmail: builder.mutation({
+  query: (body) => ({ url: "/admin/emails/order", method: "POST", body }),
+  invalidatesTags: [{ type: "AdminEmails", id: "LIST" }],
+}),
+
+sendCampaign: builder.mutation({
+  query: (body) => ({ url: "/admin/emails/campaign", method: "POST", body }),
+  invalidatesTags: [{ type: "AdminEmails", id: "LIST" }, { type: "AdminEmails", id: "CAMPAIGNS" }],
+}),
+
+sendCampaignTest: builder.mutation({
+  query: (body) => ({ url: "/admin/emails/campaign/test", method: "POST", body }),
+  invalidatesTags: [{ type: "AdminEmails", id: "LIST" }],
+}),
+
+getAdminCustomers: builder.query({
+  query: (params = {}) => ({ url: "/admin/customers", params }),
+  providesTags: [{ type: "AdminCustomers", id: "LIST" }],
+}),
+
+getCustomerEmails: builder.query({
+  query: (params = {}) => ({ url: "/admin/customers/emails", params }),
+}),
+
+optOutOfEmails: builder.mutation({
+  query: (body) => ({ url: "/newsletter/optout", method: "POST", body }),
+}),
+
 //======================================================
 // admin categories
 // ======================================================
@@ -1663,6 +1740,8 @@ export const {
   useLoginMutation,
   useRegisterMutation,
   useGoogleLoginMutation,
+  useSendLoginCodeMutation,
+  useVerifyLoginCodeMutation,
   useRefreshTokenMutation,
 
   /* Cart */
@@ -1735,6 +1814,18 @@ useGetAdminCouponsQuery,
 useCreateAdminCouponMutation,
 useUpdateAdminCouponMutation,
 useDeleteAdminCouponMutation,
+
+// admin emails + customers
+useGetAdminEmailsQuery,
+useGetEmailTemplatesQuery,
+useGetEmailCampaignsQuery,
+useResendEmailsMutation,
+useSendOrderEmailMutation,
+useSendCampaignMutation,
+useSendCampaignTestMutation,
+useGetAdminCustomersQuery,
+useLazyGetCustomerEmailsQuery,
+useOptOutOfEmailsMutation,
 
 // admin categories
 useCreateCategoryMutation,

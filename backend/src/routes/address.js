@@ -54,6 +54,12 @@ const getAddressOwner = async (req) => {
   };
 };
 
+/** Every address text field that was sent must be a string (an object would crash .trim()). */
+const textFieldsValid = (body) =>
+  ["name", "phone", "address", "city", "state", "zip"].every(
+    (key) => body?.[key] === undefined || body[key] === null || typeof body[key] === "string",
+  );
+
 /* =========================================================
    ADD ADDRESS
 
@@ -76,6 +82,13 @@ router.post("/", optionalAuth, async (req, res) => {
     } = req.body;
 
     /* ---------- VALIDATION ---------- */
+
+    if (!textFieldsValid(req.body)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid address details",
+      });
+    }
 
     if (!name || !phone || !address) {
       return res.status(400).json({
@@ -137,6 +150,13 @@ router.post("/", optionalAuth, async (req, res) => {
     }
 
     /* ---------- ADD ADDRESS ---------- */
+
+    if (owner.addresses.length >= 20) {
+      return res.status(400).json({
+        success: false,
+        message: "You can save at most 20 addresses",
+      });
+    }
 
     owner.addresses.push({
       name: name.trim(),
@@ -341,6 +361,13 @@ router.put(
       } = req.body;
 
       /* ---------- UPDATE FIELDS ---------- */
+
+      if (!textFieldsValid(req.body)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid address details",
+        });
+      }
 
       if (name !== undefined) {
         addr.name = name.trim();

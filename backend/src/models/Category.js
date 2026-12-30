@@ -11,11 +11,10 @@ const categorySchema = new mongoose.Schema(
 );
 
 // Pre-save hook to generate slug
-categorySchema.pre("save", function (next) {
+categorySchema.pre("save", function () {
   if (this.isModified("name")) {
     this.slug = this.name.toLowerCase().replace(/\s+/g, "-");
   }
-  next();
 });
 
 categorySchema.plugin(catalogCacheInvalidation);

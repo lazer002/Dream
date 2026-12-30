@@ -1,7 +1,7 @@
 import express from 'express'
 import {Category}  from '../models/Category.js'
 import { singleImage, sniffImage } from '../middleware/upload.js'
-import { uploadLimiter } from '../middleware/rateLimit.js'
+import { guestUploadLimiter, uploadLimiter } from '../middleware/rateLimit.js'
 import crypto from 'crypto'
 import { supabase } from '../config/supabase.js'
 import dotenv from 'dotenv'
@@ -24,7 +24,7 @@ router.get('/categories', cacheResponse({ ttl: 60 }), async (req, res) => {
 })
 
 
-router.post("/upload/image", uploadLimiter, optionalAuth, singleImage("file"), async (req, res) => {
+router.post("/upload/image", uploadLimiter, optionalAuth, guestUploadLimiter, singleImage("file"), async (req, res) => {
     try {
       const userId = req.user?.id || null;
       const guestId = req.guestId || null;

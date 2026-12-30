@@ -250,7 +250,7 @@ router.put(
             $set: req.body,
           },
           {
-            new: true,
+            returnDocument: "after",
             runValidators: true,
           }
         );
@@ -316,7 +316,7 @@ router.put(
             $set: req.body,
           },
           {
-            new: true,
+            returnDocument: "after",
             runValidators: true,
           }
         );
@@ -385,7 +385,7 @@ router.delete(
             },
           },
           {
-            new: true,
+            returnDocument: "after",
           }
         ).select(
           "_id publicId title isOutOfStock"

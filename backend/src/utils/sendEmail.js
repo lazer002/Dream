@@ -3,6 +3,7 @@
 import { Resend } from "resend";
 import dotenv from "dotenv";
 import { getEmailTemplate } from "./emailTemplates.js";
+import { orderEmailMeta, recordEmail } from "./emailLog.js";
 
 dotenv.config();
 
@@ -22,6 +23,23 @@ export async function sendEmail({
   subject,
   text,
   html,
+  headers,
+  meta,
+}) {
+  const result = await deliver({ to, subject, text, html, headers });
+
+  // Every attempt is written to the email log (admin "Emails" page); a log problem never fails the send.
+  await recordEmail({ to, subject, meta, result });
+
+  return result;
+}
+
+async function deliver({
+  to,
+  subject,
+  text,
+  html,
+  headers,
 }) {
   console.log(
     `sendEmail to=${to} subject=${subject} html=${Boolean(html)} text=${Boolean(text)}`
@@ -43,6 +61,7 @@ export async function sendEmail({
       subject,
       text: text ?? undefined,
       html: html ?? undefined,
+      headers: headers ?? undefined,
     });
 
     if (error) {
@@ -90,5 +109,6 @@ export async function sendOrderEmail({
     subject,
     text,
     html,
+    meta: orderEmailMeta(status, order, reason),
   });
 }

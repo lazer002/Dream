@@ -238,7 +238,7 @@ statusHistory: {
 
 
 // Inside OrderSchema
-OrderSchema.pre("save", function (next) {
+OrderSchema.pre("save", function () {
   // Add initial status only on first save
   if (this.isNew) {
     // Ensure no duplicate 'pending' entries
@@ -246,13 +246,12 @@ OrderSchema.pre("save", function (next) {
       this.statusHistory = [{ status: this.orderStatus || "pending" }];
     }
   }
-  next();
 });
 
-OrderSchema.pre("findOneAndUpdate", function (next) {
+OrderSchema.pre("findOneAndUpdate", function () {
   const update = this.getUpdate();
 
-  if (!update) return next();
+  if (!update) return;
   const newStatus =
     update.orderStatus || (update.$set && update.$set.orderStatus);
 
@@ -267,7 +266,6 @@ OrderSchema.pre("findOneAndUpdate", function (next) {
     delete update.orderStatus;
   }
 
-  next();
 });
 
 

@@ -282,16 +282,11 @@ NotificationSchema.index({
 
 NotificationSchema.pre(
   "validate",
-  function (next) {
+  function () {
     if (!this.userId && !this.guestId) {
-      return next(
-        new Error(
-          "Notification requires userId or guestId"
-        )
-      );
+      throw new Error("Notification requires userId or guestId");
     }
 
-    next();
   }
 );
 

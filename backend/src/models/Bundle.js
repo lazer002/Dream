@@ -143,7 +143,7 @@ isCustomBundle:{
   }
 );
 
-bundleSchema.pre("validate", function (next) {
+bundleSchema.pre("validate", function () {
   if (!this.slug && this.title) {
     this.slug = this.title
       .toLowerCase()
@@ -181,7 +181,6 @@ bundleSchema.pre("validate", function (next) {
       .filter(Boolean);
   }
 
-  next();
 });
 
 bundleSchema.index({

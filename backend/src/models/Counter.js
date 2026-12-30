@@ -22,7 +22,7 @@ export async function getNextProductSeq() {
     { name: "productSKU" },
     { $inc: { seq: 1 } },
     {
-      new: true,
+      returnDocument: "after",
       upsert: true,
     }
   );
@@ -39,7 +39,7 @@ export async function getNextOrderSeq(
     { name: counterName },
     { $inc: { seq: 1 } },
     {
-      new: true,
+      returnDocument: "after",
       upsert: true,
     }
   );

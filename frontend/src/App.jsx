@@ -35,6 +35,7 @@ import ScrollManager from "./components/ScrollManager.jsx";
 import BrandLoader from "./components/BrandLoader.jsx";
 import TopProgress from "./components/TopProgress.jsx";
 import OrderDetails from "./pages/OrderDetails.jsx";
+import Unsubscribe from "./pages/Unsubscribe.jsx";
 
 // Admin pages are lazy-loaded so their code stays out of the storefront bundle.
 const AdminDashboard = lazy(() => import("./pages/admin/Dashboard.jsx"));
@@ -53,6 +54,8 @@ const AdminReturnDetail = lazy(() => import("./pages/admin/ReturnDetail.jsx"));
 const AdminProductDetail = lazy(() => import("./pages/admin/ProductDetail.jsx"));
 const AdminBundleDetail = lazy(() => import("./pages/admin/BundleDetail.jsx"));
 const AdminCoupons = lazy(() => import("./pages/admin/Coupons.jsx"));
+const AdminEmails = lazy(() => import("./pages/admin/Emails.jsx"));
+const AdminCustomers = lazy(() => import("./pages/admin/Customers.jsx"));
 
 // Suspense boundary per admin page (keeps the admin layout visible while a page loads)
 const adminPage = (page) => (
@@ -125,6 +128,7 @@ export default function App() {
             <Route path="/register" element={<Register />} />
             <Route path="/collections/:publicId" element={<BundlePDP />} />
             <Route path="/trackorder" element={<TrackOrder />} />
+            <Route path="/unsubscribe" element={<Unsubscribe />} />
             <Route path="/newarrivals" element={<NewArrivals />} />
             <Route path="/wishlist" element={<WishlistPage />} />
             <Route path="/return" element={<ReturnExchange />} />
@@ -164,6 +168,8 @@ export default function App() {
               <Route path="new/products" element={adminPage(<AdminAddProduct />)} />
               <Route path="users" element={adminPage(<AdminUsers />)} />
               <Route path="coupons" element={adminPage(<AdminCoupons />)} />
+              <Route path="emails" element={adminPage(<AdminEmails />)} />
+              <Route path="customers" element={adminPage(<AdminCustomers />)} />
               <Route path="category" element={adminPage(<CategoriesAdmin />)} />
               <Route path="orders" element={adminPage(<Orders />)} />
               <Route path="orders/:publicOrderId" element={adminPage(<OrderDetail />)} />

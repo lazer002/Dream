@@ -302,7 +302,7 @@ function OrderCard({ order, index }) {
         {/* INFO */}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <p className="ed-display text-[clamp(24px,2.4vw,34px)]">#{order?.orderNumber}</p>
+            <p className="ed-display text-[clamp(24px,2.4vw,34px)]">{order?.orderNumber}</p>
             <StatusBadge status={status} />
           </div>
 
@@ -339,7 +339,7 @@ function OrderCard({ order, index }) {
           {/* mini track */}
           {progress >= 0 && (
             <div className="mt-5 max-w-[360px]">
-              <div className="relative flex justify-between">
+              <div className="relative grid grid-cols-3">
                 <span className="absolute left-1.5 right-1.5 top-[5px] h-[2px] bg-[var(--ed-tan)]" />
                 <motion.span
                   className="absolute left-1.5 top-[5px] h-[2px] origin-left bg-[var(--ed-orange)]"
@@ -350,7 +350,10 @@ function OrderCard({ order, index }) {
                   transition={{ duration: 1, ease: EASE, delay: 0.3 }}
                 />
                 {TRACK.map((label, i) => (
-                  <span key={label} className="relative flex flex-col items-center gap-1.5">
+                  <span
+                    key={label}
+                    className={`relative flex flex-col gap-1.5 ${i === 0 ? "items-start" : i === TRACK.length - 1 ? "items-end" : "items-center"}`}
+                  >
                     <span className={`h-3 w-3 rounded-full border-2 border-[var(--ed-cream)] ring-1 ${i <= progress ? "bg-[var(--ed-orange)] ring-[var(--ed-orange)]" : "bg-[var(--ed-cream)] ring-[var(--ed-tan)]"}`} />
                     <span className={`ed-mono text-[10px] font-bold uppercase ${i <= progress ? "text-[var(--ed-brown)]" : "text-[color-mix(in_srgb,var(--ed-brown)_40%,transparent)]"}`}>
                       {label}
@@ -367,7 +370,13 @@ function OrderCard({ order, index }) {
           <div className="md:text-right">
             <p className="ed-eyebrow ed-muted">Total</p>
             <p className="ed-display mt-1 text-[30px]">{formatPrice(order?.total ?? order?.grandTotal)}</p>
-            <p className="ed-mono ed-muted mt-1 text-[11px]">{order?.fulfillmentStatus || "Unfulfilled"}</p>
+            <p className="ed-mono ed-muted mt-1 text-[11px]">
+              {order?.paymentMethod === "cod"
+                ? "Cash on delivery"
+                : order?.paymentStatus === "paid"
+                  ? "Paid online"
+                  : "Payment pending"}
+            </p>
           </div>
 
           <button

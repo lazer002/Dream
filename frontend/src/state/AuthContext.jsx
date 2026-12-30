@@ -13,6 +13,8 @@ import {
   useLoginMutation,
   useRegisterMutation,
   useGoogleLoginMutation,
+  useSendLoginCodeMutation,
+  useVerifyLoginCodeMutation,
 } from "@/store/api";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:4000/api";
@@ -264,6 +266,58 @@ export function AuthProvider({ children }) {
   );
 
   /* =========================
+     EMAIL-CODE LOGIN
+  ========================= */
+
+  const [sendLoginCodeMutation] = useSendLoginCodeMutation();
+  const [verifyLoginCodeMutation] = useVerifyLoginCodeMutation();
+
+  const sendLoginCode = useCallback(
+    (email) => sendLoginCodeMutation({ email }).unwrap(),
+    [sendLoginCodeMutation]
+  );
+
+  const loginWithCode = useCallback(
+    async (email, otp) => {
+      setAuthStatus("loading");
+
+      try {
+        const data = await verifyLoginCodeMutation({
+          email,
+          otp,
+        }).unwrap();
+
+        if (!data?.accessToken) {
+          throw new Error(
+            "Authentication token missing"
+          );
+        }
+
+        localStorage.setItem(
+          "ds_access",
+          data.accessToken
+        );
+
+        setAuthToken(data.accessToken);
+
+        if (data.user) {
+          setAuthUser(data.user);
+        }
+
+        setAuthStatus("authenticated");
+
+        return data;
+      } catch (error) {
+        setAuthUser(null);
+        setAuthStatus("unauthenticated");
+
+        throw error;
+      }
+    },
+    [verifyLoginCodeMutation]
+  );
+
+  /* =========================
      LOGOUT
   ========================= */
 
@@ -366,6 +420,10 @@ export function AuthProvider({ children }) {
         register,
 
         loginWithGoogle,
+
+        sendLoginCode,
+
+        loginWithCode,
 
         logout,
 

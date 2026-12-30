@@ -1,8 +1,10 @@
 // routes/adminOrders.js
 
 import express from "express";
+import { getEmailTemplate } from "../utils/emailTemplates.js";
 import { Order } from "../models/Order.js";
 import { sendEmail } from "../utils/sendEmail.js";
+import { orderEmailMeta } from "../utils/emailLog.js";
 import {
   requireAuth,
   requireAdmin,
@@ -358,7 +360,7 @@ router.put(
           },
           update,
           {
-            new: true,
+            returnDocument: "after",
             runValidators: true,
           }
         ).lean();
@@ -425,60 +427,14 @@ router.post(
         });
       }
 
-      const subject =
-        `Order ${order.orderNumber} — Update`;
-
-      const frontendUrl =
-        process.env.FRONTEND_URL ||
-        "http://localhost:5173";
-
-      const trackLink =
-        `${frontendUrl}/trackorder?orderNumber=${encodeURIComponent(
-          order.orderNumber
-        )}`;
-
-      const html = `
-        <div
-          style="
-            font-family:Arial,sans-serif;
-            max-width:600px;
-            margin:auto;
-            padding:20px;
-          "
-        >
-          <h2 style="color:#000">
-            Order update — ${order.orderNumber}
-          </h2>
-
-          <p>
-            Your order status is now
-            <strong>
-              ${order.orderStatus}
-            </strong>.
-          </p>
-
-          <p>
-            <a
-              href="${trackLink}"
-              style="
-                background:#000;
-                color:#fff;
-                padding:10px 16px;
-                border-radius:6px;
-                text-decoration:none;
-                display:inline-block;
-              "
-            >
-              Track your order
-            </a>
-          </p>
-        </div>
-      `;
+      const { subject, text, html } = getEmailTemplate({ status: "update", order });
 
       sendEmail({
         to: order.email,
         subject,
+        text,
         html,
+        meta: orderEmailMeta("update", order),
       })
         .then(() =>
           console.log(
@@ -560,7 +516,7 @@ router.post(
             },
           },
           {
-            new: true,
+            returnDocument: "after",
           }
         ).lean();
 

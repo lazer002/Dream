@@ -2,13 +2,16 @@ import { formLimiter } from "../middleware/rateLimit.js";
 import express from "express";
 import { Contact } from "../models/Contact.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { email as validEmail, str } from "../utils/validate.js";
 
 const router = express.Router();
 
 // Create contact message
 router.post("/", formLimiter, async (req, res) => {
   try {
-    const { name, email, phone, subject, message } = req.body;
+    const name = str(req.body?.name, 100);
+    const email = validEmail(req.body?.email);
+    const message = str(req.body?.message, 5000);
 
     if (!name || !email || !message) {
       return res.status(400).json({ error: "Name, email, and message are required" });
@@ -17,8 +20,8 @@ router.post("/", formLimiter, async (req, res) => {
     const contact = await Contact.create({
       name,
       email,
-      phone,
-      subject,
+      phone: str(req.body?.phone, 30) || undefined,
+      subject: str(req.body?.subject, 200) || undefined,
       message,
       ipAddress: req.ip,
       userAgent: req.headers["user-agent"],
@@ -58,7 +61,7 @@ router.patch("/:id", requireAuth, requireAdmin, async (req, res) => {
     const contact = await Contact.findByIdAndUpdate(
       req.params.id,
       { status, priority },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     res.json({ contact });

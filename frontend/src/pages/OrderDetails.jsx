@@ -454,7 +454,7 @@ function OrderItem({ item, index, expanded, onToggle, onReturn }) {
                 {expanded ? "Hide bundle items" : `View ${item.bundleProducts.length} bundle items`}
                 <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
               </button>
-            ) : (
+            ) : onReturn ? (
               <button
                 type="button"
                 onClick={onReturn}
@@ -463,7 +463,7 @@ function OrderItem({ item, index, expanded, onToggle, onReturn }) {
                 <RefreshCw className="h-3.5 w-3.5" />
                 Return / Exchange
               </button>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
@@ -990,7 +990,7 @@ export default function OrderDetails() {
             <div className="min-w-0 space-y-8">
               <StatusCard order={order} currentStatus={currentStatus} onTrack={goToTrack} />
 
-              <OrderItems items={items} onReturn={goToReturn} />
+              <OrderItems items={items} onReturn={canReturn ? goToReturn : undefined} />
 
               <AddressCard address={order.shippingAddress} />
 

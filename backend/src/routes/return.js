@@ -3,7 +3,9 @@
 // Returns / exchanges / repairs for web and app.
 // Rules (server side, same for both clients):
 //   - only the order's owner can create or read its returns
-//     (logged-in user, or the guest who placed it: x-guest-id or order email)
+//     (logged-in user, or the guest device that placed it: x-guest-id).
+//     An email alone is NOT proof: it is only trusted for an account whose
+//     email was verified.
 //   - only delivered orders, inside the return window
 //   - item, price and quantity come from the stored order, never the request
 //   - a unit can't be returned twice
@@ -14,10 +16,12 @@ import mongoose from "mongoose";
 import { Return } from "../models/Return.js";
 import { Order } from "../models/Order.js";
 import { requireAuth, requireAdmin, optionalAuth, isActiveAdmin } from "../middleware/auth.js";
+import { User } from "../models/User.js";
 import { emailActionLimiter } from "../middleware/rateLimit.js";
 import { getEmailTemplate } from "../utils/emailTemplates.js";
 import { sendEmail } from "../utils/sendEmail.js";
-import { email as validEmail, quantity as validQuantity, str } from "../utils/validate.js";
+import { orderEmailMeta } from "../utils/emailLog.js";
+import { quantity as validQuantity, str } from "../utils/validate.js";
 
 const router = express.Router();
 
@@ -42,40 +46,55 @@ async function findOrderByIdOrNumber(idOrNumber) {
   return Order.findOne({ orderNumber: value }).lean();
 }
 
+/** The caller's account email, only if that email was verified (else null). */
+async function verifiedAccountEmail(req) {
+  if (!req.user?.id || !req.user.email) return null;
+
+  const user = await User.findById(req.user.id).select("isVerified").lean();
+
+  return user?.isVerified ? String(req.user.email).toLowerCase() : null;
+}
+
+const sameEmail = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === b;
+
 /** Does this request belong to the order's owner? */
-function ownsOrder(order, req, providedEmail) {
+function ownsOrder(order, req, accountEmail) {
   if (!order) return false;
 
   const userId = req.user?.id;
 
   if (order.userId) {
-    // Account order: only that account (or the same email after registering).
+    // Account order: only that account (or the same verified email).
     return (
-      Boolean(userId) &&
-      (String(order.userId) === String(userId) ||
-        (req.user.email && String(order.email).toLowerCase() === req.user.email.toLowerCase()))
+      (Boolean(userId) && String(order.userId) === String(userId)) ||
+      sameEmail(order.email, accountEmail)
     );
   }
 
-  // Guest order: the same guest device, the same email account, or the order email.
+  // Guest order: the same guest device, or an account with the same verified email.
   if (req.guestId && order.guestId && String(order.guestId) === req.guestId) return true;
 
-  if (userId && req.user.email && String(order.email).toLowerCase() === req.user.email.toLowerCase()) {
-    return true;
-  }
-
-  return Boolean(providedEmail) && String(order.email).toLowerCase() === providedEmail;
+  return sameEmail(order.email, accountEmail);
 }
 
-function ownsReturn(ret, req) {
+function ownsReturn(ret, req, accountEmail) {
   if (!ret) return false;
   if (req.user?.id && ret.userId && String(ret.userId) === String(req.user.id)) return true;
   if (req.guestId && ret.guestId && String(ret.guestId) === req.guestId) return true;
-  if (req.user?.email && ret.guestEmail && ret.guestEmail.toLowerCase() === req.user.email.toLowerCase()) {
-    return true;
+
+  return sameEmail(ret.guestEmail, accountEmail);
+}
+
+/** Customer-facing return: never expose the guest credential. */
+function publicReturn(ret) {
+  const { guestId: _guestId, ...rest } = ret?.toObject ? ret.toObject() : ret;
+
+  // `by` is the internal id of whoever changed the status (the customer, or an admin): not for customer eyes.
+  if (Array.isArray(rest.statusHistory)) {
+    rest.statusHistory = rest.statusHistory.map(({ by: _by, ...entry }) => entry);
   }
 
-  return false;
+  return rest;
 }
 
 const RETURNABLE_STATUSES = new Set([
@@ -120,7 +139,6 @@ const ACTION_ORDER_STATUS = {
 router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
   try {
     const { orderId, orderNumber, items } = req.body || {};
-    const providedEmail = validEmail(req.body?.guestEmail || req.body?.email);
 
     if (!orderId && !orderNumber) {
       return res.status(400).json({ success: false, message: "orderId or orderNumber is required" });
@@ -133,7 +151,7 @@ router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
     const order = await findOrderByIdOrNumber(orderId || orderNumber);
 
     // Same answer for "not found" and "not yours": don't reveal other orders.
-    if (!order || !ownsOrder(order, req, providedEmail)) {
+    if (!order || !ownsOrder(order, req, await verifiedAccountEmail(req))) {
       return res.status(404).json({ success: false, message: "Order not found" });
     }
 
@@ -215,6 +233,7 @@ router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
         productId: String(orderItem.productId || orderItem.bundleId || orderItemId),
         title: orderItem.title || "",
         variant: orderItem.variant || "",
+        image: str(orderItem.mainImage, 500) || "",
         orderedQty,
         qty,
         price: Number(orderItem.price) || 0, // unit price from the order
@@ -256,7 +275,7 @@ router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
     await Order.findByIdAndUpdate(
       order._id,
       { $set: { orderStatus: newOrderStatus } },
-      { new: true, runValidators: true },
+      { returnDocument: "after", runValidators: true },
     ).catch((err) => console.error("Return order status update failed:", err.message));
 
     try {
@@ -267,7 +286,7 @@ router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
       });
 
       // Always the order's own email, never an address from the request.
-      await sendEmail({ to: order.email, subject, text, html });
+      await sendEmail({ to: order.email, subject, text, html, meta: orderEmailMeta(newOrderStatus, order) });
     } catch (err) {
       console.error("Return email error:", err.message);
     }
@@ -276,7 +295,7 @@ router.post("/", optionalAuth, emailActionLimiter, async (req, res) => {
       success: true,
       message: "Return request created",
       orderStatus: newOrderStatus,
-      rma: saved,
+      rma: publicReturn(saved),
     });
   } catch (err) {
     console.error("POST /returns error:", err.message);
@@ -297,7 +316,7 @@ router.get("/order/:orderNumber", optionalAuth, async (req, res) => {
   try {
     const order = await findOrderByIdOrNumber(req.params.orderNumber);
 
-    if (!order || !ownsOrder(order, req, validEmail(req.query.email))) {
+    if (!order || !ownsOrder(order, req, await verifiedAccountEmail(req))) {
       return res.status(404).json({ message: "No return found" });
     }
 
@@ -305,7 +324,7 @@ router.get("/order/:orderNumber", optionalAuth, async (req, res) => {
 
     if (!ret) return res.status(404).json({ message: "No return found" });
 
-    return res.json(ret);
+    return res.json(publicReturn(ret));
   } catch (err) {
     console.error("GET /returns/order error:", err.message);
     return res.status(500).json({ message: "Server error" });
@@ -348,7 +367,9 @@ router.get("/mine", optionalAuth, async (req, res) => {
 
     if (userId) {
       ors.push({ userId });
-      if (req.user.email) ors.push({ guestEmail: req.user.email.toLowerCase() });
+      const accountEmail = await verifiedAccountEmail(req);
+
+      if (accountEmail) ors.push({ guestEmail: accountEmail });
     }
 
     if (req.guestId) ors.push({ guestId: req.guestId });
@@ -370,7 +391,7 @@ router.get("/mine", optionalAuth, async (req, res) => {
     const orderMap = new Map(orders.map((order) => [String(order._id), order]));
 
     const result = requests.map((request) => ({
-      ...request,
+      ...publicReturn(request),
       order: orderMap.get(String(request.orderId)) || null,
     }));
 
@@ -396,13 +417,14 @@ router.get("/:rmaNumber", optionalAuth, async (req, res) => {
     const returnReq = await Return.findOne({ rmaNumber }).lean();
 
     const allowed =
-      ownsReturn(returnReq, req) || (Boolean(returnReq) && (await isActiveAdmin(req.user?.id)));
+      ownsReturn(returnReq, req, await verifiedAccountEmail(req)) ||
+      (Boolean(returnReq) && (await isActiveAdmin(req.user?.id)));
 
     if (!returnReq || !allowed) {
       return res.status(404).json({ success: false, message: "Return request not found" });
     }
 
-    return res.json({ success: true, returnRequest: returnReq });
+    return res.json({ success: true, returnRequest: publicReturn(returnReq) });
   } catch (error) {
     console.error("GET /returns/:rmaNumber error:", error.message);
     return res.status(500).json({ success: false, message: "Server error" });
@@ -479,7 +501,7 @@ router.patch("/:id/status", requireAuth, requireAdmin, async (req, res) => {
         const order = await Order.findById(saved.orderId).lean().catch(() => null);
         if (order?.email) {
           const { subject, text, html } = getEmailTemplate({ status: template, order, reason: note });
-          sendEmail({ to: order.email, subject, text, html })
+          sendEmail({ to: order.email, subject, text, html, meta: orderEmailMeta(template, order, note) })
             .then((r) => { if (!r.success) console.error("Return status email failed:", r.error); })
       .catch((err) => console.error("Email error:", err.message));
         }

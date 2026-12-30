@@ -16,6 +16,7 @@ import { authLimiter, otpSendLimiter, refreshLimiter } from "../middleware/rateL
 import { email as validEmail, str } from "../utils/validate.js";
 import {
   SessionError,
+  claimVerifiedEmail,
   endAllSessions,
   endSession,
   publicUser,
@@ -35,6 +36,10 @@ const MIN_PASSWORD = 8;
 
 const generateOtp = () =>
   crypto.randomInt(10 ** (OTP_LENGTH - 1), 10 ** OTP_LENGTH).toString();
+
+// Compared against when the email is unknown, so "no such account" takes as long
+// as "wrong password" (no timing difference to enumerate accounts).
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 const accountBlocked = (user) => user.status && user.status !== "active";
 
@@ -87,7 +92,12 @@ router.post("/login", authLimiter, async (req, res) => {
 
     const user = await User.findOne({ email }).select("+passwordHash");
 
-    if (!user || !(await user.verifyPassword(password))) {
+    if (!user) {
+      await bcrypt.compare(password, DUMMY_HASH);
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+
+    if (!(await user.verifyPassword(password))) {
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
@@ -170,7 +180,7 @@ router.post("/otp/send", otpSendLimiter, async (req, res) => {
     // (kept until then so the per-email limits above can count them).
     await OTP.create({ email, otpHash, expiresAt: new Date(Date.now() + OTP_TTL_MS) });
 
-    await sendOtpMail(email, otp);
+    await sendOtpMail(email, otp, OTP_TTL_MS / 60000);
 
     return res.json({ message: "OTP sent to email" });
   } catch (e) {
@@ -197,7 +207,15 @@ router.post("/otp/verify", authLimiter, async (req, res) => {
       return res.status(401).json({ error: "OTP expired, request a new code" });
     }
 
-    if (otpEntry.attempts >= OTP_MAX_ATTEMPTS) {
+    // Count this guess first, atomically, so parallel requests can't each get
+    // a "free" guess before the counter moves.
+    const counted = await OTP.findOneAndUpdate(
+      { _id: otpEntry._id, attempts: { $lt: OTP_MAX_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+      { returnDocument: "after" },
+    );
+
+    if (!counted) {
       await OTP.deleteOne({ _id: otpEntry._id });
       return res.status(429).json({ error: "Too many wrong attempts, request a new code" });
     }
@@ -205,8 +223,6 @@ router.post("/otp/verify", authLimiter, async (req, res) => {
     const isValid = await otpEntry.verifyOtp(otp);
 
     if (!isValid) {
-      // Atomic so parallel guesses all count.
-      await OTP.updateOne({ _id: otpEntry._id }, { $inc: { attempts: 1 } });
       return res.status(401).json({ error: "Invalid OTP" });
     }
 
@@ -234,6 +250,8 @@ router.post("/otp/verify", authLimiter, async (req, res) => {
     if (accountBlocked(user)) {
       return res.status(403).json({ error: "Account disabled" });
     }
+
+    await claimVerifiedEmail(user);
 
     user.isVerified = true;
     user.lastLogin = new Date();

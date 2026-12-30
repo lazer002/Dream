@@ -34,11 +34,12 @@ export const refreshCookieOptions = () => ({
 });
 
 /**
- * Mobile app requests: explicit `x-platform: mobile`, or no Origin header
- * (browsers always send Origin on cross-origin API calls; native apps don't).
+ * Mobile app requests: no Origin header (browsers always send Origin on
+ * cross-origin API calls; native apps don't). A request with an Origin is a
+ * browser, whatever it claims in x-platform, so a script on the website can't
+ * ask for the refresh token in the response body.
  */
-export const isMobileClient = (req) =>
-  req.headers["x-platform"] === "mobile" || !req.headers.origin;
+export const isMobileClient = (req) => !req.headers.origin;
 
 const accessPayload = (user) => ({
   id: user._id.toString(),
@@ -132,9 +133,10 @@ export async function refreshSession(req, res) {
     throw new SessionError("Account not available");
   }
 
-  // Tokens issued before sessions existed (no sid): accept once, move to a session.
+  // Tokens issued before sessions existed (no sid) can't be revoked: not accepted.
   if (!payload.sid) {
-    return { ...deliver(req, res, user, await newSession(req, user)), user };
+    clearRefreshCookie(req, res);
+    throw new SessionError("Legacy refresh token");
   }
 
   const session = await Session.findOne({ sid: payload.sid });
@@ -145,6 +147,13 @@ export async function refreshSession(req, res) {
   }
 
   if (session.revokedAt) {
+    // Revoked on purpose (logout, password change, email verification): just refuse.
+    // Only a ROTATED token coming back means a copy of it was stolen.
+    if (!session.replacedBy) {
+      clearRefreshCookie(req, res);
+      throw new SessionError("Session revoked");
+    }
+
     const justRotated =
       session.replacedBy && Date.now() - session.revokedAt.getTime() < ROTATION_GRACE_MS;
 
@@ -197,3 +206,18 @@ export async function endSession(req, res) {
 /** Log out everywhere (password change, account suspended...). */
 export const endAllSessions = (userId) =>
   Session.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
+
+/**
+ * Call when the owner has just PROVED the email (OTP code or Google).
+ * An account that was never verified may have been registered by someone else
+ * with this email (pre-account hijacking), so whatever it held before the proof
+ * is no longer trusted: the password set at register is removed and every
+ * session started before the proof is revoked. Verified accounts are untouched.
+ */
+export async function claimVerifiedEmail(user) {
+  if (user.isVerified) return;
+
+  user.set("passwordHash", undefined);
+  await endAllSessions(user._id);
+}
+

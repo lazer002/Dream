@@ -28,6 +28,7 @@ import MegaMenu from "./MegaMenu.jsx";
 import {
   useGetCategoriesQuery,
   useGetProductsQuery,
+  useOrdersQuery,
 } from "@/store/api";
 
 /** Nav label that rolls up on hover: the same text slides in from below (second copy in `alt` colour). */
@@ -93,6 +94,35 @@ const announcements = [
 
 
 
+/** One row of the account popup: icon, label, hint, optional count badge. */
+function AccountLink({ to, label, hint, Icon, count, onNavigate }) {
+  return (
+    <Link
+      to={to}
+      role="menuitem"
+      onClick={onNavigate}
+      className="group/item flex items-center gap-3 px-3 py-3 transition-colors hover:bg-[var(--ed-sand)]"
+    >
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-[var(--ed-sand)] transition group-hover/item:bg-[var(--ed-cream)]">
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="ed-mono block text-[12px] font-bold uppercase tracking-[0.02em]">{label}</span>
+        <span className="ed-mono ed-muted mt-0.5 block text-[11px]">{hint}</span>
+      </span>
+      {count > 0 && (
+        <span
+          aria-label={`${count} ${label}`}
+          className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white"
+        >
+          {count}
+        </span>
+      )}
+      <ChevronRight className="h-4 w-4 opacity-50 transition-transform group-hover/item:translate-x-0.5" />
+    </Link>
+  );
+}
+
 export default function Header() {
   const location = useLocation();
 
@@ -101,6 +131,10 @@ export default function Header() {
   const { wishlist: wishlistItems } = useWishlist();
   const items = Array.isArray(cartItems) ? cartItems : [];
   const wishlist = Array.isArray(wishlistItems) ? wishlistItems : [];
+
+  // Same cached request as the Orders page; only for signed-in customers.
+  const { data: ordersData } = useOrdersQuery(undefined, { skip: !user });
+  const orderCount = Array.isArray(ordersData?.orders) ? ordersData.orders.length : 0;
 
   /* =========================
      CATEGORIES
@@ -143,6 +177,33 @@ export default function Header() {
 const closeTimeoutRef = useRef(null);
 const searchInputRef = useRef(null);
 
+  /* =========================
+     ACCOUNT POPUP
+     Opens on hover (mouse) or tap (touch / keyboard). Closes when the pointer leaves, on scroll,
+     on page change, on Escape and when clicking elsewhere. (It used to open with CSS :hover /
+     :focus-within, so a clicked link kept it open on the next page.)
+  ========================= */
+
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef(null);
+  const accountTimerRef = useRef(null);
+  const pointerTypeRef = useRef("mouse");
+
+  const openAccount = () => {
+    clearTimeout(accountTimerRef.current);
+    setAccountOpen(true);
+  };
+
+  const closeAccountSoon = () => {
+    clearTimeout(accountTimerRef.current);
+    accountTimerRef.current = setTimeout(() => setAccountOpen(false), 150);
+  };
+
+  const closeAccount = () => {
+    clearTimeout(accountTimerRef.current);
+    setAccountOpen(false);
+  };
+
 const [hoverCat, setHoverCat] = useState(null);
 
   /* =========================
@@ -168,10 +229,35 @@ const [hoverCat, setHoverCat] = useState(null);
     setMobileOpen(false);
     setSearchOpen(false);
     setQuickViewProduct(null);
+    setAccountOpen(false);
   }, [
     location.pathname,
     location.search,
   ]);
+
+  useEffect(() => {
+    if (!accountOpen) return;
+
+    const close = () => setAccountOpen(false);
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") close();
+    };
+    const onPointerDown = (event) => {
+      if (!accountRef.current?.contains(event.target)) close();
+    };
+
+    window.addEventListener("scroll", close, { passive: true });
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+
+    return () => {
+      window.removeEventListener("scroll", close);
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [accountOpen]);
+
+  useEffect(() => () => clearTimeout(accountTimerRef.current), []);
 
   /* =========================
      ESCAPE CLOSES OVERLAYS
@@ -508,10 +594,32 @@ const [hoverCat, setHoverCat] = useState(null);
           </Link>
 
           {/* PROFILE */}
-          <div className="group relative">
+          <div
+            ref={accountRef}
+            className="relative"
+            onPointerEnter={(e) => {
+              pointerTypeRef.current = e.pointerType;
+              if (e.pointerType === "mouse") openAccount();
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") closeAccountSoon();
+            }}
+          >
             <button
               type="button"
               aria-label="Account"
+              aria-haspopup="menu"
+              aria-expanded={accountOpen}
+              onPointerDown={(e) => {
+                pointerTypeRef.current = e.pointerType;
+              }}
+              onClick={(e) => {
+                // A mouse already opened it by hovering; touch and keyboard toggle it.
+                const toggles = pointerTypeRef.current !== "mouse" || e.detail === 0;
+
+                if (toggles && accountOpen) closeAccount();
+                else openAccount();
+              }}
               className="
                 relative flex h-10 w-10 items-center justify-center rounded-full
                 transition-colors hover:bg-[var(--ed-sand)] max-[380px]:h-9 max-[380px]:w-9
@@ -527,44 +635,33 @@ const [hoverCat, setHoverCat] = useState(null);
             </button>
 
             <div
-              className="
+              role="menu"
+              className={`
                 fixed inset-x-3 top-[96px]
                 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-3 sm:w-[340px]
-                overflow-hidden
-                rounded-3xl
-                border border-neutral-200
-                bg-white
-                shadow-[0_24px_60px_rgba(0,0,0,0.16)]
-                opacity-0 invisible
-                translate-y-2
-                group-hover:opacity-100
-                group-hover:visible
-                group-hover:translate-y-0
-                group-focus-within:opacity-100
-                group-focus-within:visible
-                group-focus-within:translate-y-0
+                z-50 overflow-hidden
+                border border-[var(--ed-brown)] bg-[var(--ed-cream)] text-[var(--ed-brown)]
+                shadow-[0_24px_60px_rgba(58,26,11,0.18)]
                 transition-all duration-300
-                z-50
-              "
+                ${accountOpen ? "visible translate-y-0 opacity-100" : "pointer-events-none invisible translate-y-2 opacity-0"}
+              `}
             >
               {user ? (
                 <>
                   {/* ACCOUNT HEADER */}
-                  <div className="border-b border-neutral-200 px-5 py-5">
+                  <div className="ed-hair border-b px-5 py-5">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-sm font-black uppercase text-white">
-                        {user?.name?.charAt(0) || user?.email?.charAt(0) || "U"}
+                      <div className="ed-display flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-brown)] text-xl text-[var(--ed-cream)]">
+                        {(user?.name?.charAt(0) || user?.email?.charAt(0) || "U").toUpperCase()}
                       </div>
 
                       <div className="min-w-0">
-                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-500">
-                          My account
-                        </p>
-                        <p className="font-display mt-1 truncate text-lg font-black uppercase tracking-tight">
+                        <p className="ed-eyebrow text-[var(--ed-orange)]">[ My account ]</p>
+                        <p className="ed-display mt-1 truncate text-xl">
                           {user?.name || "Welcome back"}
                         </p>
                         {user?.email && (
-                          <p className="mt-0.5 truncate text-[12px] text-neutral-500">{user.email}</p>
+                          <p className="ed-mono ed-muted mt-0.5 truncate text-[11px]">{user.email}</p>
                         )}
                       </div>
                     </div>
@@ -574,40 +671,25 @@ const [hoverCat, setHoverCat] = useState(null);
                   <div className="p-2">
                     {[
                       { to: "/profile", label: "My Account", hint: "Profile, addresses & settings", Icon: User },
-                      { to: "/orders", label: "My Orders", hint: "View and track your orders", Icon: Package },
+                      { to: "/orders", label: "My Orders", hint: "View and track your orders", Icon: Package, count: orderCount },
                       { to: "/wishlist", label: "Wishlist", hint: "Your saved items", Icon: Heart, count: wishlist.length },
                       { to: "/trackorder", label: "Track Order", hint: "Check your order status", Icon: Clock },
                     ].map(({ to, label, hint, Icon, count }) => (
-                      <Link
-                        key={to}
-                        to={to}
-                        className="group/item flex items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[#F4F2EE]"
-                      >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F2EE] transition group-hover/item:bg-white">
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <span className="flex-1">
-                          <span className="block text-sm font-semibold">{label}</span>
-                          <span className="mt-0.5 block text-[12px] text-neutral-500">{hint}</span>
-                        </span>
-                        {count > 0 && (
-                          <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white">
-                            {count}
-                          </span>
-                        )}
-                        <ChevronRight className="h-4 w-4 text-neutral-400 transition-transform group-hover/item:translate-x-0.5" />
-                      </Link>
+                      <AccountLink key={to} to={to} label={label} hint={hint} Icon={Icon} count={count} onNavigate={closeAccount} />
                     ))}
                   </div>
 
                   {/* LOGOUT */}
-                  <div className="border-t border-neutral-200 p-3">
+                  <div className="ed-hair border-t p-3">
                     <button
                       type="button"
-                      onClick={logout}
-                      className="group/logout flex h-12 w-full items-center justify-center gap-2 rounded-full border border-neutral-300 text-[12px] font-bold uppercase tracking-[0.14em] transition hover:border-black hover:bg-black hover:text-white"
+                      onClick={() => {
+                        closeAccount();
+                        logout();
+                      }}
+                      className="ed-btn-line w-full"
                     >
-                      <LogOut className="h-4 w-4 transition-transform group-hover/logout:-translate-x-0.5" />
+                      <LogOut className="h-4 w-4" />
                       Sign out
                     </button>
                   </div>
@@ -615,12 +697,10 @@ const [hoverCat, setHoverCat] = useState(null);
               ) : (
                 <>
                   {/* GUEST HEADER */}
-                  <div className="border-b border-neutral-200 px-5 py-5">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-500">Account</p>
-                    <h3 className="font-display mt-2 text-2xl font-black uppercase leading-none tracking-tight">
-                      Welcome to ENDPOINT
-                    </h3>
-                    <p className="mt-2 text-[13px] leading-5 text-neutral-600">
+                  <div className="ed-hair border-b px-5 py-5">
+                    <p className="ed-eyebrow text-[var(--ed-orange)]">[ Account ]</p>
+                    <h3 className="ed-display mt-2 text-2xl">Welcome to ENDPOINT</h3>
+                    <p className="ed-mono ed-muted mt-2 text-[12px] leading-5">
                       Sign in to access your account and a better shopping experience.
                     </p>
                   </div>
@@ -631,34 +711,13 @@ const [hoverCat, setHoverCat] = useState(null);
                       { to: "/trackorder", label: "Track Order", hint: "Check your order status", Icon: Clock },
                       { to: "/wishlist", label: "Wishlist", hint: "Your saved items", Icon: Heart, count: wishlist.length },
                     ].map(({ to, label, hint, Icon, count }) => (
-                      <Link
-                        key={to}
-                        to={to}
-                        className="group/item flex items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[#F4F2EE]"
-                      >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F2EE] transition group-hover/item:bg-white">
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <span className="flex-1">
-                          <span className="block text-sm font-semibold">{label}</span>
-                          <span className="mt-0.5 block text-[12px] text-neutral-500">{hint}</span>
-                        </span>
-                        {count > 0 && (
-                          <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white">
-                            {count}
-                          </span>
-                        )}
-                        <ChevronRight className="h-4 w-4 text-neutral-400 transition-transform group-hover/item:translate-x-0.5" />
-                      </Link>
+                      <AccountLink key={to} to={to} label={label} hint={hint} Icon={Icon} count={count} onNavigate={closeAccount} />
                     ))}
                   </div>
 
                   {/* LOGIN */}
-                  <div className="border-t border-neutral-200 p-3">
-                    <Link
-                      to="/login"
-                      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black text-[12px] font-bold uppercase tracking-[0.14em] text-white transition hover:bg-neutral-700"
-                    >
+                  <div className="ed-hair border-t p-3">
+                    <Link to="/login" onClick={closeAccount} className="ed-btn w-full">
                       Sign in / Create account
                       <ChevronRight className="h-4 w-4" />
                     </Link>

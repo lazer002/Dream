@@ -196,7 +196,7 @@ const cartItemSchema = new mongoose.Schema(
    VALIDATION
 ========================================================= */
 
-cartItemSchema.pre("validate", function (next) {
+cartItemSchema.pre("validate", function () {
   const hasUser = Boolean(this.user);
   const hasGuest = Boolean(
     this.guestId &&
@@ -204,19 +204,11 @@ cartItemSchema.pre("validate", function (next) {
   );
 
   if (!hasUser && !hasGuest) {
-    return next(
-      new Error(
-        "Cart item requires user or guestId"
-      )
-    );
+    throw new Error("Cart item requires user or guestId");
   }
 
   if (hasUser && hasGuest) {
-    return next(
-      new Error(
-        "Cart item cannot have both user and guestId"
-      )
-    );
+    throw new Error("Cart item cannot have both user and guestId");
   }
 
   /* =======================================================
@@ -225,19 +217,11 @@ cartItemSchema.pre("validate", function (next) {
 
   if (this.type === "product") {
     if (!this.publicId) {
-      return next(
-        new Error(
-          "Product publicId is required"
-        )
-      );
+      throw new Error("Product publicId is required");
     }
 
     if (!this.size) {
-      return next(
-        new Error(
-          "Product size is required"
-        )
-      );
+      throw new Error("Product size is required");
     }
 
     /*
@@ -249,7 +233,7 @@ cartItemSchema.pre("validate", function (next) {
 
     this.bundleProducts = undefined;
 
-    return next();
+    return;
   }
 
   /* =======================================================
@@ -258,30 +242,18 @@ cartItemSchema.pre("validate", function (next) {
 
   if (this.type === "bundle") {
     if (!this.bundle) {
-      return next(
-        new Error(
-          "Bundle data is required"
-        )
-      );
+      throw new Error("Bundle data is required");
     }
 
     if (!this.bundle.title) {
-      return next(
-        new Error(
-          "Bundle title is required"
-        )
-      );
+      throw new Error("Bundle title is required");
     }
 
     if (
       this.bundle.price === undefined ||
       this.bundle.price === null
     ) {
-      return next(
-        new Error(
-          "Bundle price is required"
-        )
-      );
+      throw new Error("Bundle price is required");
     }
 
     if (
@@ -290,11 +262,7 @@ cartItemSchema.pre("validate", function (next) {
       ) ||
       this.bundleProducts.length === 0
     ) {
-      return next(
-        new Error(
-          "Bundle products are required"
-        )
-      );
+      throw new Error("Bundle products are required");
     }
 
     /*
@@ -313,11 +281,7 @@ cartItemSchema.pre("validate", function (next) {
       !this.isCustomBundle &&
       !this.bundle.publicId
     ) {
-      return next(
-        new Error(
-          "Prebuilt bundle publicId is required"
-        )
-      );
+      throw new Error("Prebuilt bundle publicId is required");
     }
 
     /*
@@ -329,119 +293,88 @@ cartItemSchema.pre("validate", function (next) {
     this.mainImage = undefined;
     this.size = undefined;
 
-    return next();
+    return;
   }
 
-  return next(
-    new Error(
-      "Invalid cart item type"
-    )
-  );
+  throw new Error("Invalid cart item type");
 });
 
 /* =========================================================
-   PRODUCT UNIQUE INDEX
+   UNIQUE INDEXES: one line per product+size, one line per prebuilt bundle
+
+   MongoDB only allows $exists:true, $type, $eq and ranges inside a partial
+   index filter ("$ne: null" is refused, which used to stop every one of these
+   indexes from being built). $type does the "is set" check.
+   Custom bundles are not unique: the same two products can be bundled twice.
 ========================================================= */
 
+const isObjectId = { $type: "objectId" };
+const isString = { $type: "string" };
+
 cartItemSchema.index(
-  {
-    user: 1,
-    publicId: 1,
-    size: 1,
-  },
+  { user: 1, publicId: 1, size: 1 },
   {
     unique: true,
     partialFilterExpression: {
-      user: {
-        $exists: true,
-        $ne: null,
-      },
-
+      user: isObjectId,
       type: "product",
-
-      publicId: {
-        $exists: true,
-        $ne: null,
-      },
+      publicId: isString,
     },
   }
 );
 
 cartItemSchema.index(
-  {
-    guestId: 1,
-    publicId: 1,
-    size: 1,
-  },
+  { guestId: 1, publicId: 1, size: 1 },
   {
     unique: true,
     partialFilterExpression: {
-      guestId: {
-        $exists: true,
-        $ne: null,
-      },
-
+      guestId: isString,
       type: "product",
+      publicId: isString,
+    },
+  }
+);
 
-      publicId: {
-        $exists: true,
-        $ne: null,
-      },
+cartItemSchema.index(
+  { user: 1, "bundle.publicId": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      user: isObjectId,
+      type: "bundle",
+      isCustomBundle: false,
+      "bundle.publicId": isString,
+    },
+  }
+);
+
+cartItemSchema.index(
+  { guestId: 1, "bundle.publicId": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      guestId: isString,
+      type: "bundle",
+      isCustomBundle: false,
+      "bundle.publicId": isString,
     },
   }
 );
 
 /* =========================================================
-   PREBUILT BUNDLE UNIQUE INDEX
+   GUEST CART EXPIRY
+   A guest id costs nothing to make, so abandoned guest carts would pile up
+   forever. MongoDB deletes a guest line 30 days after its last change (adding,
+   changing quantity). Logged-in users' carts are never touched.
 ========================================================= */
 
-cartItemSchema.index(
-  {
-    user: 1,
-    "bundle.publicId": 1,
-  },
-  {
-    unique: true,
-    partialFilterExpression: {
-      user: {
-        $exists: true,
-        $ne: null,
-      },
-
-      type: "bundle",
-
-      isCustomBundle: false,
-
-      "bundle.publicId": {
-        $exists: true,
-        $ne: null,
-      },
-    },
-  }
-);
+export const GUEST_CART_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 cartItemSchema.index(
+  { updatedAt: 1 },
   {
-    guestId: 1,
-    "bundle.publicId": 1,
-  },
-  {
-    unique: true,
-    partialFilterExpression: {
-      guestId: {
-        $exists: true,
-        $ne: null,
-      },
-
-      type: "bundle",
-
-      isCustomBundle: false,
-
-      "bundle.publicId": {
-        $exists: true,
-        $ne: null,
-      },
-    },
+    expireAfterSeconds: GUEST_CART_TTL_SECONDS,
+    partialFilterExpression: { guestId: isString },
   }
 );
 
@@ -463,6 +396,25 @@ cartItemSchema.index({
 
 cartItemSchema.index({
   "bundle.publicId": 1,
+});
+
+/* =========================================================
+   CART SIZE LIMIT
+   A guest id can be invented by anyone, so a cart must not grow without limit.
+========================================================= */
+
+export const MAX_CART_LINES = 50;
+
+cartItemSchema.pre("save", async function () {
+  if (!this.isNew) return;
+
+  const owner = this.user ? { user: this.user } : { guestId: this.guestId };
+  const lines = await this.constructor.countDocuments(owner);
+
+  if (lines >= MAX_CART_LINES) {
+    throw new Error(`Your bag can hold at most ${MAX_CART_LINES} items`);
+  }
+
 });
 
 /* =========================================================

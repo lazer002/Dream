@@ -14,6 +14,8 @@ import {
   Tag,
   RefreshCw,
   TicketPercent,
+  Mail,
+  Contact,
 } from "lucide-react";
 
 export default function AdminLayout() {
@@ -61,6 +63,16 @@ export default function AdminLayout() {
         name: "Users",
         href: "/admin/users",
         icon: Users,
+      },
+      {
+        name: "Customers",
+        href: "/admin/customers",
+        icon: Contact,
+      },
+      {
+        name: "Emails",
+        href: "/admin/emails",
+        icon: Mail,
       },
       {
         name: "Category",

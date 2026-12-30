@@ -8,7 +8,8 @@ Any API change must keep working for both.
 test, and only merge when approved. Never push or commit unless asked. Never read or print `.env` (secrets; gitignored).
 
 ## Running
-- Node 22, ES modules (`"type": "module"`), no build step (`npm run build` is a no-op echo; CI only runs `npm ci`).
+- Node 22 (needs >= 20.19: mongoose 9; `package.json` "engines", and `deploy-ec2.sh` stops before touching the server if Node is older),
+  ES modules (`"type": "module"`), no build step (`npm run build` is a no-op echo). CI runs `npm ci`, `npm test`, then the (no-op) build; deploy only runs if they pass.
 - `npm run dev` (nodemon) / `npm start` / `npm run seed`. Port `PORT` (default 4000). Health: `GET /api/health`.
 - No test suite and no linter in this repo. Verify with `node --check <file>` and by importing/booting (see "Testing").
 - Env is loaded by `src/env.js` (imported FIRST in `server.js`, before anything reads `process.env`).
@@ -112,7 +113,7 @@ capped at 200, gzip compression, `keepAliveTimeout` 65 s / `headersTimeout` 66 s
    restart. First boot after deploy builds the new indexes in the background.
 3. Verify: `curl -i https://<api>/api/products?limit=5` twice -> `X-Cache: MISS` then `HIT`; `/api/health` -> `"redis":"up"`.
    Edit a product in admin -> next list call is a `MISS` again.
-4. Roll back = unset `REDIS_URL` / `MONGO_READ_PREFERENCE` and restart; no code change needed.
+4. Roll back = unset `REDIS_URL` / `MONGO_READ_PREFERENCE` and restart; no codes change needed.
 
 **Testing without real infra** (what was done): `ioredis-mock` + `mongodb-memory-server` (`MongoMemoryReplSet`, needed for
 transactions) installed in a scratch folder, NOT in this repo. Checks that exist as a recipe: cache HIT/MISS, no caching of 404 /
@@ -130,3 +131,50 @@ Not yet run against a real Redis server.
   instances behind a load balancer (rate limits are already shared via Redis, sessions are in Mongo/JWT, so the app is stateless).
 - Two deploy targets (EC2 + Render) — pick one long term.
 - `JWT_SECRET` / `JWT_REFRESH_SECRET` printed a "shorter than 32 characters" warning in the local env — check production values.
+
+## Tests (added 2026-12-29)
+- `npm test` runs ~120 tests in about 30 s (node:test, no extra runner). They start the REAL Express app (`src/app.js`) against an
+  in-memory MongoDB replica set (`mongodb-memory-server`), so nothing touches a real database, `.env`, Razorpay, Resend or Supabase
+  (`test/helpers/env.js` moves to an empty cwd and sets fake secrets; `fetch` and `axios` are stubbed in `test/helpers/setup.js`).
+- `src/server.js` only loads `.env`, connects to MongoDB and listens; the app itself lives in `src/app.js` (tests import that).
+- `test/api-surface.test.js` fails if any route or mount point is added, removed or renamed (regenerate
+  `test/fixtures/api-surface.json` when that is intended).
+- First run downloads a mongod binary unless `~/.cache/mongodb-binaries` already has one.
+- Mongoose 9 (upgraded 2026-12-29 to clear the critical mongodb-driver advisories): `pre` hooks must NOT take or call `next`
+  (throw / return instead); use `returnDocument: "after"` (not `new: true`) on `findOneAndUpdate`-style calls: `new` logs a deprecation
+  warning on every call.
+
+## Cart integrity (2026-12-29)
+- `models/Cart.js`: four UNIQUE partial indexes (one line per owner+product+size, one per owner+prebuilt bundle; custom bundles are
+  not unique). Partial filters may only use `$exists:true`, `$type`, `$eq`, ranges: `$ne: null` is refused by MongoDB (that is why
+  the old ones never built).
+- Because of them, two requests creating the same line get error 11000. `routes/cart.js` `/add` and `/addbundle` retry (compare-and-set
+  on the quantity via `setQuantityIfUnchanged`, `ADD_ATTEMPTS`), `/merge` adds to the line that won (`addToExistingLine`). Never `save()`
+  a quantity you read earlier on those paths: that loses a concurrent add.
+- Guest cart lines expire 30 days after their last change (TTL index on `updatedAt`, only where `guestId` is a string).
+  `GUEST_CART_TTL_SECONDS` in the model. Signed-in carts never expire.
+- If duplicate lines already exist in the database the unique index cannot be built (boot only logs the error and carries on without
+  it). Run `node src/scripts/dedupe-carts.js` (dry run) then `--apply` on the server, then restart the API (indexes build at boot).
+  Tests: `test/cart-integrity.test.js` (the TTL test uses `ttlMonitorSleepSecs=1`, set in `test/helpers/setup.js`).
+
+## Clients and the server must show the same money / links (2026-12-29)
+- COD fee: `utils/fees.js` `codFeeAmount()` (env `COD_FEE`, default 0) is what `/orders/create` charges AND what `GET /api/cart`
+  returns as `codFee`; web and app read it from the cart response instead of hard-coding an amount.
+- Tracking links in emails (`/trackorder?email=&orderNumber=&token=`) carry an HMAC token (`utils/trackToken.js`), so a guest can
+  open them on ANY device. Without the token a guest order opens only from the browser that placed it (guest id).
+- Customer-facing return responses (`publicReturn`) drop `guestId` and every `statusHistory[].by` (internal user / admin ids).
+  Return items keep the order item's photo in `image`.
+
+## Admin: email log, resend, customers, emails to customers (added 2026-12-30)
+- Every send goes through `utils/sendEmail.js`, which writes an `EmailLog` row (sent / failed + error / queued). Pass
+  `meta` (see `orderEmailMeta` in `utils/emailLog.js`) so the row knows what it was. Sign-in codes are logged without the code.
+  Rows expire after 180 days. Order emails are NOT stored as HTML: resend rebuilds them from the order as it is now.
+- `routes/adminEmails.js` (`/api/admin/emails`): list + stats, `/resend` (same email, or as another status), `/order` (send any status
+  email for an order), `/campaign` (+ `/campaign/test`, `/campaigns`). A retry of a *failed* row fixes that row; a resend of a sent email
+  is a new row (`resendOf`).
+- Campaigns (`utils/campaigns.js`): rows are created `queued`, then sent one by one in the background (`EMAIL_CAMPAIGN_DELAY_MS`,
+  default 600 ms for the provider's rate limit); `resumeCampaigns()` on boot continues interrupted ones. Max 2000 recipients each.
+  "marketing" campaigns skip unsubscribed addresses and carry a signed unsubscribe link (`utils/unsubscribeToken.js`,
+  `POST /api/newsletter/optout`) + `List-Unsubscribe` header; "service" notices go to everyone listed.
+- `routes/adminCustomers.js` + `utils/customers.js`: accounts + guest buyers (from orders) + newsletter subscribers merged in memory
+  (each source capped at 20000).

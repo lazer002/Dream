@@ -90,6 +90,14 @@ const formatCurrency = (amount) => {
   }
 };
 
+// "WRONG_ITEM" / "size_fit" -> "Wrong item" / "Size fit": return reasons are stored as codes or free text.
+const prettyReason = (value) => {
+  const text = String(value || "").trim();
+  if (!text || /\s/.test(text) && text !== text.toUpperCase()) return text;
+  const words = text.replace(/[_-]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 export default function ReturnStatusPage() {
   const params = useParams();
   const orderNumber = params.orderNumber || "";
@@ -330,7 +338,8 @@ export default function ReturnStatusPage() {
               <div className="space-y-4">
                 {data.items.map((item, idx) => {
                   const photos = Array.isArray(item.photos) ? item.photos.filter(Boolean) : [];
-                  const firstPhoto = photos[0] || null;
+                  // the customer's own photo first, otherwise the product photo kept from the order
+                  const firstPhoto = photos[0] || item.image || null;
 
                   const actionLabel =
                     item.action === "exchange"
@@ -401,7 +410,7 @@ export default function ReturnStatusPage() {
                             )}
                             {item.reason && (
                               <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">
-                                Reason: {item.reason}
+                                Reason: {prettyReason(item.reason)}
                               </span>
                             )}
                           </div>
@@ -448,11 +457,6 @@ export default function ReturnStatusPage() {
                         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                           <p className="ed-mono text-[12px] font-bold uppercase">
                             {label}
-                            {entry.by && (
-                              <span className="ed-muted ml-2 text-[11px] font-normal uppercase">
-                                by {entry.by}
-                              </span>
-                            )}
                           </p>
                           {dateValue && (
                             <span className="ed-mono ed-muted text-[11px]">{new Date(dateValue).toLocaleString()}</span>

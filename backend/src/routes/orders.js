@@ -1,5 +1,7 @@
 // routes/checkout.js
 import { guestId as validGuestId } from "../utils/validate.js";
+import { codFeeAmount } from "../utils/fees.js";
+import { trackToken, validTrackToken } from "../utils/trackToken.js";
 import mongoose from "mongoose";
 import express from "express";
 import { Order } from "../models/Order.js";
@@ -9,8 +11,13 @@ import axios from "axios"; // fixed import
 import { getNextOrderSeq } from "../models/Counter.js";
 import { sendOrderEmail  } from "../utils/sendEmail.js";
 import { requireAuth ,optionalAuth} from "../middleware/auth.js";
-import { orderLimiter, emailActionLimiter, paymentCheckLimiter } from "../middleware/rateLimit.js";
-import { evaluateCoupon } from "../utils/coupons.js";
+import {
+  orderLimiter,
+  emailActionLimiter,
+  paymentCheckLimiter,
+  guestCodLimiter,
+} from "../middleware/rateLimit.js";
+import { couponStillAllowed, evaluateCoupon } from "../utils/coupons.js";
 import { email as validEmail, quantity as validQuantity, str } from "../utils/validate.js";
 import {Product} from "../models/Product.js";
 import { Bundle } from "../models/Bundle.js";
@@ -78,7 +85,7 @@ const CUSTOM_BUNDLE_MAX = 6;
 const CUSTOM_BUNDLE_DISCOUNT = 10; // percent
 const MAX_ORDER_LINES = 50;
 
-router.post("/create", orderLimiter, optionalAuth, async (req, res) => {
+router.post("/create", orderLimiter, optionalAuth, guestCodLimiter, async (req, res) => {
   try {
     const userId = req.user?.id || null;
 
@@ -144,7 +151,7 @@ router.post("/create", orderLimiter, optionalAuth, async (req, res) => {
       if (item.bundleId) {
         const bundle = await Bundle.findOne({ publicId: String(item.bundleId) });
 
-        if (!bundle) return bad(res, "Invalid bundle");
+        if (!bundle || !bundle.active || !bundle.published) return bad(res, "Invalid bundle");
 
         const bundleQuantity = validQuantity(item.quantity ?? 1);
 
@@ -156,7 +163,9 @@ router.post("/create", orderLimiter, optionalAuth, async (req, res) => {
         for (const productId of bundle.products || []) {
           const product = await Product.findById(productId);
 
-          if (!product) return bad(res, "Invalid bundle product");
+          if (!product || !product.active || !product.published) {
+            return bad(res, "Invalid bundle product");
+          }
 
           // The client only chooses the SIZE of each product in the bundle.
           const chosen = clientParts.find(
@@ -225,7 +234,9 @@ router.post("/create", orderLimiter, optionalAuth, async (req, res) => {
         for (const bp of parts) {
           const product = bp && (await Product.findOne({ publicId: String(bp.productId) }));
 
-          if (!product) return bad(res, "Invalid bundle product");
+          if (!product || !product.active || !product.published) {
+            return bad(res, "Invalid bundle product");
+          }
 
           if (seenProducts.has(String(product._id))) {
             return bad(res, "Custom bundle products must be different");
@@ -279,7 +290,7 @@ router.post("/create", orderLimiter, optionalAuth, async (req, res) => {
 
       const product = await Product.findOne({ publicId: String(item.productId ?? "") });
 
-      if (!product) return bad(res, "Invalid product");
+      if (!product || !product.active || !product.published) return bad(res, "Invalid product");
 
       const quantity = validQuantity(item.quantity ?? 1);
 
@@ -316,7 +327,7 @@ const discountAmount = Math.max(
 const taxAmount = 0;
 
 // COD handling fee (set COD_FEE in .env; the clients must show the server total).
-const codFee = paymentMethod === "cod" ? Math.max(0, Number(process.env.COD_FEE || 0)) : 0;
+const codFee = paymentMethod === "cod" ? codFeeAmount() : 0;
 
 // Discount code: checked and calculated here with server prices (web + app).
 let couponDiscount = 0;
@@ -422,6 +433,18 @@ if (!userId) {
       paymentStatus: "pending",
       orderStatus: initialOrderStatus,
     });
+
+// Two parallel COD requests can both pass the check at the top: of the orders
+// that now exist, only the earliest ones may keep a limited code.
+if (paymentMethod === "cod" && appliedCode && !(await couponStillAllowed(order, null, { earlierOnly: true }))) {
+  await Order.findByIdAndDelete(order._id);
+
+  return res.status(400).json({
+    success: false,
+    code: "COUPON_INVALID",
+    error: "This code has already been used",
+  });
+}
 
 if (paymentMethod === "cod") {
   try {
@@ -757,6 +780,21 @@ router.post("/webhook", async (req, res) => {
           }
 
           // =================================================
+          // 🚫 CANCELLED ORDER
+          //
+          // Never confirm an order that was cancelled (by the customer, an
+          // admin or a failed confirmation). Money that arrives for it is
+          // refunded in the catch block below.
+          // =================================================
+
+          if (order.orderStatus === "cancelled") {
+            throw Object.assign(
+              new Error(`Payment received for cancelled order ${order.orderNumber}`),
+              { code: "ORDER_CANCELLED" }
+            );
+          }
+
+          // =================================================
           // 🚫 IDEMPOTENCY
           // =================================================
 
@@ -772,6 +810,21 @@ router.post("/webhook", async (req, res) => {
             // Razorpay resends webhooks: the confirmation email went out
             // the first time, don't send it again.
             return;
+          }
+
+          // =================================================
+          // 🎟️ COUPON STILL VALID?
+          //
+          // Only one of several unpaid orders may keep a limited code. If the
+          // limit was used up meanwhile, nothing is claimed here and the catch
+          // below cancels the order and refunds the payment.
+          // =================================================
+
+          if (!(await couponStillAllowed(order, session))) {
+            throw Object.assign(
+              new Error(`Coupon ${order.discountCode} limit reached before payment`),
+              { code: "COUPON_LIMIT" }
+            );
           }
 
           // =================================================
@@ -799,7 +852,7 @@ router.post("/webhook", async (req, res) => {
                 },
               },
               {
-                new: true,
+                returnDocument: "after",
                 session,
               }
             );
@@ -958,9 +1011,33 @@ router.post("/webhook", async (req, res) => {
         );
         console.error(err?.message || err);
 
-        // Paid, but the stock sold out meanwhile: retrying can never succeed.
+        // Money arrived for an order that is already cancelled: refund it
+        // (once: refundRazorpayOrder only refunds a payment still marked paid).
+        if (err?.code === "ORDER_CANCELLED") {
+          try {
+            const paymentDoc = await Payment.findOne({ razorpayOrderId: payment.order_id });
+
+            if (paymentDoc && paymentDoc.status !== "refunded") {
+              await Payment.updateOne(
+                { _id: paymentDoc._id },
+                { $set: { status: "paid", razorpayPaymentId: payment.id } },
+              );
+
+              const cancelledOrder = await Order.findById(paymentDoc.orderId);
+
+              if (cancelledOrder) await refundRazorpayOrder(cancelledOrder);
+            }
+          } catch (refundErr) {
+            console.error(`[REFUND NEEDED] Razorpay order ${payment.order_id}:`, refundErr.message);
+          }
+
+          return res.sendStatus(200);
+        }
+
+        // Paid, but the stock sold out (or a limited coupon was used up) meanwhile:
+        // retrying can never succeed.
         // Cancel the order and refund the customer, then stop Razorpay retries.
-        if (err?.code === "OUT_OF_STOCK") {
+        if (err?.code === "OUT_OF_STOCK" || err?.code === "COUPON_LIMIT") {
           try {
             const paymentDoc = await Payment.findOne({ razorpayOrderId: payment.order_id });
             const failedOrder = paymentDoc && (await Order.findById(paymentDoc.orderId));
@@ -1312,8 +1389,25 @@ router.post("/payment-success", paymentCheckLimiter, async (req, res) => {
 
 
 
-// Never sent to customers (track page, public order link).
-const PRIVATE_ORDER_FIELDS = "-guestId -userId -razorpaySignature -razorpayPaymentId";
+// Never sent to customers (my orders, track page, public order link, cancel).
+const PRIVATE_ORDER_FIELDS =
+  "-guestId -userId -razorpaySignature -razorpayPaymentId -adminNotes -fulfillmentDetails.fulfilledBy -fulfillmentDetails.notes";
+
+/** Same fields as PRIVATE_ORDER_FIELDS, for an order object we already hold. */
+function toCustomerOrder(order) {
+  const plain = order?.toObject ? order.toObject() : { ...order };
+
+  for (const key of ["guestId", "userId", "razorpaySignature", "razorpayPaymentId", "adminNotes"]) {
+    delete plain[key];
+  }
+
+  if (plain.fulfillmentDetails) {
+    const { fulfilledBy: _by, notes: _notes, ...details } = plain.fulfillmentDetails;
+    plain.fulfillmentDetails = details;
+  }
+
+  return plain;
+}
 
 router.get("/track", optionalAuth, async (req, res) => {
   try {
@@ -1321,6 +1415,7 @@ router.get("/track", optionalAuth, async (req, res) => {
     const orderNumber = str(req.query.orderNumber, 50);
     const userId = req.user?.id || null;
     const guestId = validGuestId(req.headers["x-guest-id"]);
+    const token = typeof req.query.token === "string" ? req.query.token.slice(0, 200) : "";
 
     // =========================
     // 🔍 BASIC VALIDATION
@@ -1347,17 +1442,29 @@ router.get("/track", optionalAuth, async (req, res) => {
     }
 
     // =========================
-    // 👤 GUEST USER
+    // 🔗 LINK FROM OUR EMAIL (any device): order number + email + signed token
     // =========================
 
-    else {
+    if (!order && email && token) {
+      const linked = await Order.findOne({ orderNumber, email }).select(PRIVATE_ORDER_FIELDS).lean();
+
+      if (linked && validTrackToken(linked, token)) order = linked;
+    }
+
+    // =========================
+    // 👤 GUEST USER (the browser that placed the order)
+    // =========================
+
+    if (!order && !userId && !(email && token)) {
       if (!email || !guestId) {
         return res.status(400).json({
           success: false,
           message: "Email, order number and guest ID are required",
         });
       }
+    }
 
+    if (!order && !userId && guestId && email) {
       order = await Order.findOne({
         orderNumber,
         email,
@@ -1432,7 +1539,8 @@ router.post("/track-email", emailActionLimiter, optionalAuth, async (req, res) =
     const trackLink =
       `${origin}/trackorder` +
       `?email=${encodeURIComponent(order.email)}` +
-      `&orderNumber=${encodeURIComponent(order.orderNumber)}`;
+      `&orderNumber=${encodeURIComponent(order.orderNumber)}` +
+      `&token=${trackToken(order)}`;
 
     const result = await sendOrderEmail({
       status: "tracking",
@@ -1472,9 +1580,9 @@ router.get("/mine", optionalAuth, async (req, res) => {
     // newest first, sorted by the database (uses the userId/guestId + createdAt indexes); capped so one account
     // with thousands of orders can't produce a huge response
     if (userId) {
-      orders = await Order.find({ userId }).sort({ createdAt: -1 }).limit(200);
+      orders = await Order.find({ userId }).select(PRIVATE_ORDER_FIELDS).sort({ createdAt: -1 }).limit(200);
     } else if (guestId) {
-      orders = await Order.find({ guestId }).sort({ createdAt: -1 }).limit(200);
+      orders = await Order.find({ guestId }).select(PRIVATE_ORDER_FIELDS).sort({ createdAt: -1 }).limit(200);
     } else {
       return res.status(400).json({ error: "No identity" });
     }
@@ -1666,7 +1774,7 @@ router.put("/cancel", optionalAuth, async (req, res) => {
             },
           },
           {
-            new: true,
+            returnDocument: "after",
             session,
           }
         );
@@ -1723,7 +1831,7 @@ router.put("/cancel", optionalAuth, async (req, res) => {
           : "Order cancelled. Your refund will be processed by our team."
         : "Order cancelled successfully",
       refundStarted: Boolean(refund?.refunded),
-      order: cancelledOrder,
+      order: toCustomerOrder(cancelledOrder),
     });
 
   } catch (err) {

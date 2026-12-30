@@ -34,6 +34,13 @@ import {
 
 import api from "@/utils/config";
 import { errorMessage } from "@/utils/session";
+
+// A guest order opens by itself only on the browser that placed it. Anywhere else the lookup says "not found",
+// so tell people the way in: the link in their confirmation email (or signing in).
+const notFoundHelp = (err, fallback) =>
+  err?.response?.status === 404
+    ? "We couldn't find this order here. If you ordered as a guest on another device, open the tracking link in your confirmation email, or sign in to your account."
+    : errorMessage(err, fallback);
 import { useAuth } from "../state/AuthContext.jsx";
 import { Magnetic, SplitHeading } from "@/components/home/Reveal";
 import { Arrow, Rise } from "@/components/home/editorial/shared";
@@ -153,6 +160,11 @@ const progressTitle = (value) => {
 
   if (status === "pending" || !status) {
     return "We've received your order";
+  }
+
+  // confirmed / processing / packed: not shipped yet, so don't say it is on its way
+  if (["confirmed", "processing", "packed"].includes(status)) {
+    return "We're preparing your order";
   }
 
   return "Your order is on its way";
@@ -304,6 +316,9 @@ function SearchCard({
   setRemember,
   loading,
   error,
+  notFound,
+  linkSent,
+  onEmailLink,
   onSubmit,
 }) {
   return (
@@ -342,6 +357,23 @@ function SearchCard({
             <X className="mt-0.5 h-4 w-4 shrink-0 text-[#C42A1F]" />
             <p className="ed-mono text-[12px] leading-[1.7] text-[#C42A1F]">{error}</p>
           </div>
+        )}
+
+        {notFound && email.trim() && orderNumber.trim() && (
+          linkSent ? (
+            <p role="status" className="ed-mono mt-4 text-[12px] leading-[1.7] text-[var(--ed-brown)]">
+              We've emailed a tracking link to {email.trim()}. Open it on this device.
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={onEmailLink}
+              disabled={loading}
+              className="ed-btn-line mt-4 w-full sm:w-auto"
+            >
+              Email me a tracking link
+            </button>
+          )
         )}
 
         <div className="ed-hair mt-8 flex flex-col gap-5 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
@@ -896,6 +928,10 @@ export default function TrackOrder() {
   const [emailSent, setEmailSent] =
     useState(false);
 
+  // "Not found" on a lookup: offer to email the real owner a link that opens on any device.
+  const [notFound, setNotFound] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
+
   /* =======================================================
      RESTORE
   ======================================================= */
@@ -954,11 +990,16 @@ useEffect(() => {
   const fetchOrderFromUrl = async () => {
     setLoading(true);
     setError("");
+    setNotFound(false);
+    setLinkSent(false);
 
     try {
       const params = new URLSearchParams();
       params.set("orderNumber", urlOrderNumber);
       if (urlEmail) params.set("email", urlEmail);
+      // the link in our emails carries a signed token so it opens on any device
+      const urlToken = searchParams.get("token");
+      if (urlToken) params.set("token", urlToken);
 
       const response = await api.get(
         `/orders/track?${params.toString()}`
@@ -994,12 +1035,8 @@ useEffect(() => {
         );
       }
     } catch (err) {
-      setError(
-        errorMessage(
-          err,
-          "We couldn't find this order."
-        )
-      );
+      setNotFound(err?.response?.status === 404);
+      setError(notFoundHelp(err, "We couldn't find this order."));
     } finally {
       setLoading(false);
     }
@@ -1020,6 +1057,8 @@ useEffect(() => {
     event?.preventDefault();
 
     setError("");
+    setNotFound(false);
+    setLinkSent(false);
     setOrder(null);
     setEmailSent(false);
 
@@ -1116,12 +1155,8 @@ useEffect(() => {
         );
       }
     } catch (err) {
-      setError(
-        errorMessage(
-          err,
-          "We couldn't find an order with those details."
-        )
-      );
+      setNotFound(err?.response?.status === 404);
+      setError(notFoundHelp(err, "We couldn't find an order with those details."));
     } finally {
       setLoading(false);
     }
@@ -1155,6 +1190,28 @@ useEffect(() => {
   /* =======================================================
      EMAIL
   ======================================================= */
+
+  const emailLinkForLookup = async () => {
+    setLoading(true);
+
+    try {
+      await api.post("/orders/track-email", {
+        email: email.trim(),
+        orderNumber: orderNumber.trim(),
+      });
+
+      setLinkSent(true);
+    } catch (err) {
+      setNotFound(false);
+      setError(
+        err?.response?.status === 404
+          ? "No order matches that email and order number. Check both and try again."
+          : errorMessage(err, "Unable to send the tracking email.")
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const sendTrackingEmail =
     async () => {
@@ -1274,6 +1331,9 @@ useEffect(() => {
               setRemember={setRemember}
               loading={loading}
               error={error}
+              notFound={notFound}
+              linkSent={linkSent}
+              onEmailLink={emailLinkForLookup}
               onSubmit={trackOrder}
             />
 

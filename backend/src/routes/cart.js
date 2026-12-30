@@ -1,6 +1,7 @@
 // cart.js
 
 import express from "express";
+import { codFeeAmount } from "../utils/fees.js";
 import { quantity as validQuantity, str, isObjectId, MAX_LINE_QUANTITY } from "../utils/validate.js";
 import mongoose from "mongoose";
 
@@ -328,6 +329,42 @@ async function makeProductCartData(publicId) {
 ========================================================= */
 
 
+/**
+ * Two requests can reach the cart at the same moment (double tap, two tabs, a retried request). The unique
+ * indexes in models/Cart.js stop a line from being created twice; the loser of that race gets error 11000.
+ */
+const isDuplicateKey = (err) => err?.code === 11000;
+
+/** How many times an add re-reads the line after losing a race before giving up. */
+const ADD_ATTEMPTS = 10;
+
+/**
+ * Sets a line's quantity only if nobody changed it since we read it (compare-and-set), so two adds at the same
+ * time can't overwrite each other. Returns the updated line, or null when it changed: re-read and try again.
+ */
+function setQuantityIfUnchanged(line, quantity) {
+  return CartItem.findOneAndUpdate(
+    { _id: line._id, quantity: line.quantity },
+    { $set: { quantity } },
+    { returnDocument: "after" },
+  );
+}
+
+/** Adds `by` to a line that already exists (used when a create lost a race). False if the line is gone. */
+async function addToExistingLine(filter, by) {
+  for (let attempt = 0; attempt < ADD_ATTEMPTS; attempt += 1) {
+    const line = await CartItem.findOne(filter);
+
+    if (!line) return false;
+
+    const next = Math.min(Number(line.quantity || 0) + by, MAX_LINE_QUANTITY);
+
+    if (await setQuantityIfUnchanged(line, next)) return true;
+  }
+
+  return false;
+}
+
 async function populateCartItem(item) {
   const data = item.toObject();
 
@@ -510,7 +547,8 @@ async function getCartItems(owner) {
     await CartItem.find(owner)
       .sort({
         createdAt: -1,
-      });
+      })
+      .limit(100);
 
   /*
    * Delete old/broken documents.
@@ -580,6 +618,7 @@ router.get(
         return res.json({
           success: true,
           items: [],
+          codFee: codFeeAmount(),
         });
       }
 
@@ -589,6 +628,8 @@ router.get(
       return res.json({
         success: true,
         items,
+        // What cash on delivery adds at checkout, so the clients show the charged total (utils/fees.js).
+        codFee: codFeeAmount(),
       });
     } catch (error) {
       console.error(
@@ -689,55 +730,65 @@ router.post(
         size,
       };
 
-      let item =
-        await CartItem.findOne(filter);
+      let item = null;
 
-      /*
-       * =====================================================
-       * EXISTING CART ITEM
-       * =====================================================
-       */
-
-      if (item) {
-        const nextQuantity =
-          Number(item.quantity || 0) +
-          quantity;
+      for (let attempt = 1; !item; attempt += 1) {
+        const existingLine =
+          await CartItem.findOne(filter);
 
         /*
-         * Check the TOTAL quantity again.
-         *
-         * Still only checking.
-         * No inventory deduction happens here.
+         * =====================================================
+         * EXISTING CART ITEM
+         * =====================================================
          */
 
-        const nextCheck =
-          await validateInventory({
-            product,
-            size,
-            quantity: nextQuantity,
-          });
+        if (existingLine) {
+          const nextQuantity =
+            Number(existingLine.quantity || 0) +
+            quantity;
 
-        if (!nextCheck.ok) {
-          return res.status(409).json({
-            success: false,
-            code: "OUT_OF_STOCK",
-            error: nextCheck.error,
-          });
+          /*
+           * Check the TOTAL quantity again.
+           *
+           * Still only checking.
+           * No inventory deduction happens here.
+           */
+
+          const nextCheck =
+            await validateInventory({
+              product,
+              size,
+              quantity: nextQuantity,
+            });
+
+          if (!nextCheck.ok) {
+            return res.status(409).json({
+              success: false,
+              code: "OUT_OF_STOCK",
+              error: nextCheck.error,
+            });
+          }
+
+          item = await setQuantityIfUnchanged(
+            existingLine,
+            nextQuantity,
+          );
+
+          // Someone changed the line while we were checking: read it again.
+          if (!item && attempt >= ADD_ATTEMPTS) {
+            throw new Error("Cart is busy, please try again");
+          }
+
+          continue;
         }
 
-        item.quantity = nextQuantity;
+        /*
+         * =====================================================
+         * NEW CART ITEM
+         * =====================================================
+         */
 
-        await item.save();
-      }
-
-      /*
-       * =====================================================
-       * NEW CART ITEM
-       * =====================================================
-       */
-
-      else {
-        item = new CartItem({
+        const newLine = new CartItem({
           ...owner,
 
           type: "product",
@@ -759,7 +810,16 @@ router.post(
           quantity,
         });
 
-        await item.save();
+        try {
+          await newLine.save();
+
+          item = newLine;
+        } catch (error) {
+          // A request made at the same time created this line first: loop and add to it.
+          if (!isDuplicateKey(error) || attempt >= ADD_ATTEMPTS) {
+            throw error;
+          }
+        }
       }
 
       /*
@@ -1395,6 +1455,7 @@ router.post(
           .sort()
           .join("|");
 
+      for (let attempt = 1; ; attempt += 1) {
       /*
        * =====================================================
        * FIND EXISTING BUNDLE
@@ -1498,10 +1559,20 @@ router.post(
           }
         }
 
-        existing.quantity =
-          nextQuantity;
+        const updated =
+          await setQuantityIfUnchanged(
+            existing,
+            nextQuantity
+          );
 
-        await existing.save();
+        // Someone changed the line while we were checking: read it again.
+        if (!updated) {
+          if (attempt >= ADD_ATTEMPTS) {
+            throw new Error("Cart is busy, please try again");
+          }
+
+          continue;
+        }
 
         return res.json({
           success: true,
@@ -1509,7 +1580,7 @@ router.post(
             "Bundle quantity updated",
           item:
             await populateCartItem(
-              existing
+              updated
             ),
         });
       }
@@ -1537,7 +1608,16 @@ router.post(
           quantity,
         });
 
-      await item.save();
+      try {
+        await item.save();
+      } catch (error) {
+        // A request made at the same time added this prebuilt bundle first: loop and add to it.
+        if (isDuplicateKey(error) && attempt < ADD_ATTEMPTS) {
+          continue;
+        }
+
+        throw error;
+      }
 
       return res.json({
         success: true,
@@ -1549,7 +1629,7 @@ router.post(
             item
           ),
       });
-
+      }
     } catch (error) {
       console.error(
         "ADD BUNDLE ERROR:",
@@ -1833,7 +1913,7 @@ router.post(
 
             await existing.save();
           } else {
-            await CartItem.create({
+            const line = {
               user: userId,
 
               type: "product",
@@ -1861,7 +1941,26 @@ router.post(
                 Number(
                   guestItem.quantity || 1
                 ),
-            });
+            };
+
+            try {
+              await CartItem.create(line);
+            } catch (error) {
+              // The user's cart got this product at the same moment: add to that line instead.
+              const added =
+                isDuplicateKey(error) &&
+                (await addToExistingLine(
+                  {
+                    user: userId,
+                    type: "product",
+                    publicId: line.publicId,
+                    size: line.size,
+                  },
+                  line.quantity
+                ));
+
+              if (!added) throw error;
+            }
           }
 
           continue;
@@ -1956,9 +2055,27 @@ router.post(
             data.user =
               userId;
 
-            await CartItem.create(
-              data
-            );
+            try {
+              await CartItem.create(
+                data
+              );
+            } catch (error) {
+              // Only a prebuilt bundle can collide (see the unique indexes in models/Cart.js).
+              const added =
+                isDuplicateKey(error) &&
+                !isCustom &&
+                (await addToExistingLine(
+                  {
+                    user: userId,
+                    type: "bundle",
+                    isCustomBundle: false,
+                    "bundle.publicId": data.bundle?.publicId,
+                  },
+                  Number(data.quantity || 1)
+                ));
+
+              if (!added) throw error;
+            }
           }
         }
       }

@@ -1,27 +1,40 @@
-// Order / return / exchange / repair emails.
+import { trackToken } from "./trackToken.js";
+
+// Order / return / exchange / repair / sign-in-code emails.
 // One layout for every email; each status only sets its words, progress step
 // and extra cards. Built with tables + inline styles so Gmail, Outlook and
 // Apple Mail all render it, and stacks into one column on phones.
+//
+// Look = the storefront theme: cream paper, brown ink, orange accents, square corners, condensed
+// display headlines and mono labels. Web fonts only load in clients that allow them (Apple Mail,
+// iOS Mail); everywhere else the fallback stacks below keep the same feel.
 
 const BRAND = {
   name: "ENDPOINT",
   url: "https://garrib.com",
   support: "support@garrib.com",
 
-  accent: "#B6FF2E",
-  black: "#111111",
-  bg: "#F2F2EF",
-  white: "#FFFFFF",
-  border: "#E6E6E1",
-  text: "#171717",
-  muted: "#6B6B66",
-  soft: "#F7F7F5",
-  green: "#3C7A00",
-  red: "#C8312B",
-  redSoft: "#FDF1F0",
+  accent: "#F0532D", // orange
+  black: "#3A1A0B", // brown ink (headers, dark buttons)
+  bg: "#E9E0D2", // page behind the email
+  paper: "#F6F2EA", // the email itself (cream)
+  white: "#FBF8F2", // cards on the cream
+  border: "#D9CFC2",
+  text: "#3A1A0B",
+  muted: "#7A6558",
+  soft: "#ECE4D7", // sand
+  tan: "#DCCDB8",
+  green: "#2F6B1E",
+  red: "#C42A1F",
+  redSoft: "#F9E9E6",
 };
 
-const FONT = "Arial,Helvetica,sans-serif";
+const MONO = "'Space Mono','SFMono-Regular',Menlo,Consolas,'Liberation Mono','Courier New',monospace";
+const DISPLAY = "'Oswald','Arial Narrow','Helvetica Neue',Arial,sans-serif";
+const FONT = MONO;
+
+const FONT_LINK =
+  "https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap";
 
 /* =========================================================
    SMALL HELPERS
@@ -50,7 +63,9 @@ const firstName = (order) => escapeHtml(firstNameRaw(order));
 // /trackorder works for guests and signed-in users (the web route reads both params).
 const trackUrl = (order) =>
   `${BRAND.url}/trackorder?email=${encodeURIComponent(order?.email || "")}` +
-  `&orderNumber=${encodeURIComponent(order?.orderNumber || "")}`;
+  `&orderNumber=${encodeURIComponent(order?.orderNumber || "")}` +
+  // proves the link came from our email, so it opens the order on any device (see utils/trackToken.js)
+  (trackToken(order) ? `&token=${trackToken(order)}` : "");
 
 const isPrepaid = (order) => order?.paymentMethod === "razorpay";
 const isPaid = (order) => isPrepaid(order) && order?.paymentStatus === "paid";
@@ -70,11 +85,12 @@ const trackingInfo = (order) => {
    BUILDING BLOCKS
 ========================================================= */
 
+// Small orange "[ LABEL ]" eyebrow, like the site's section labels.
 const label = (text) => `
-<div style="font-family:${FONT};font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#8A8A84;">${text}</div>`;
+<div style="font-family:${MONO};font-size:11px;line-height:15px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:${BRAND.accent};">[ ${text} ]</div>`;
 
 const card = (inner, { bg = BRAND.white } = {}) => `
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${bg};border:1px solid ${BRAND.border};border-radius:14px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${bg};border:1px solid ${BRAND.border};">
   <tr><td style="padding:20px;">${inner}</td></tr>
 </table>`;
 
@@ -83,26 +99,26 @@ const spacer = (h = 16) => `<div style="height:${h}px;line-height:${h}px;font-si
 const button = (text, url) => `
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
   <tr>
-    <td align="center" bgcolor="${BRAND.black}" style="border-radius:999px;">
-      <a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;padding:15px 34px;font-family:${FONT};font-size:12px;line-height:16px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;text-decoration:none;color:${BRAND.accent};border-radius:999px;">${escapeHtml(text)}</a>
+    <td align="center" bgcolor="${BRAND.accent}" style="background:${BRAND.accent};">
+      <a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;padding:16px 38px;font-family:${MONO};font-size:12px;line-height:16px;font-weight:700;letter-spacing:1px;text-transform:uppercase;text-decoration:none;color:#FFFFFF;">${escapeHtml(text)}&nbsp;&nbsp;&rarr;</a>
     </td>
   </tr>
 </table>`;
 
-// tone: "info" (grey), "good" (lime), "bad" (red)
+// tone: "info" (sand), "good" (sand + orange bar), "bad" (red)
 const notice = (title, body, tone = "info") => {
   const t = {
     info: { bg: BRAND.soft, border: BRAND.border, bar: BRAND.black, color: BRAND.text },
-    good: { bg: "#F6FDE9", border: "#DDF5B0", bar: BRAND.accent, color: BRAND.text },
-    bad: { bg: BRAND.redSoft, border: "#F4D3D0", bar: BRAND.red, color: BRAND.red },
+    good: { bg: BRAND.soft, border: BRAND.border, bar: BRAND.accent, color: BRAND.text },
+    bad: { bg: BRAND.redSoft, border: "#EBC9C3", bar: BRAND.red, color: BRAND.red },
   }[tone];
   return `
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${t.bg};border:1px solid ${t.border};border-radius:14px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;background:${t.bg};border:1px solid ${t.border};">
   <tr>
-    <td width="4" style="width:4px;background:${t.bar};border-radius:14px 0 0 14px;font-size:1px;">&nbsp;</td>
+    <td width="4" style="width:4px;background:${t.bar};font-size:1px;">&nbsp;</td>
     <td style="padding:16px 18px;">
-      <div style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${t.color};">${title}</div>
-      <div style="margin-top:4px;font-family:${FONT};font-size:13px;line-height:20px;color:${BRAND.muted};">${body}</div>
+      <div style="font-family:${MONO};font-size:12px;line-height:18px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:${t.color};">${title}</div>
+      <div style="margin-top:5px;font-family:${MONO};font-size:13px;line-height:21px;color:${BRAND.muted};">${body}</div>
     </td>
   </tr>
 </table>`;
@@ -116,8 +132,8 @@ const keyValues = (rows) => `
     .map(
       ([key, value]) => `
   <tr>
-    <td style="padding:5px 0;font-family:${FONT};font-size:13px;line-height:19px;color:${BRAND.muted};">${key}</td>
-    <td align="right" style="padding:5px 0 5px 10px;font-family:${FONT};font-size:13px;line-height:19px;font-weight:700;color:${BRAND.text};">${value}</td>
+    <td style="padding:5px 0;font-family:${MONO};font-size:12px;line-height:19px;color:${BRAND.muted};">${key}</td>
+    <td align="right" style="padding:5px 0 5px 10px;font-family:${MONO};font-size:12px;line-height:19px;font-weight:700;color:${BRAND.text};">${value}</td>
   </tr>`,
     )
     .join("")}
@@ -147,8 +163,8 @@ const progress = (flow, step) => {
         const current = i === step;
         return `
     <td width="${width}%" valign="top" style="padding:0 2px;">
-      <div style="height:6px;line-height:6px;font-size:1px;border-radius:3px;background:${done ? (current ? BRAND.accent : BRAND.black) : "#DEDED8"};">&nbsp;</div>
-      <div style="margin-top:8px;font-family:${FONT};font-size:10px;line-height:13px;font-weight:${current ? 700 : 400};color:${done ? BRAND.text : "#A3A39D"};">${name}</div>
+      <div style="height:6px;line-height:6px;font-size:1px;background:${done ? (current ? BRAND.accent : BRAND.black) : BRAND.tan};">&nbsp;</div>
+      <div style="margin-top:9px;font-family:${MONO};font-size:9px;line-height:13px;font-weight:${current ? 700 : 400};letter-spacing:0.3px;text-transform:uppercase;color:${done ? BRAND.text : "#A89A8D"};">${name}</div>
     </td>`;
       })
       .join("")}
@@ -164,8 +180,8 @@ const thumb = (src, size) => {
   const url = imageUrl(src);
   const h = Math.round(size * 1.25);
   return url
-    ? `<img src="${escapeHtml(url)}" width="${size}" height="${h}" alt="" style="display:block;width:${size}px;height:${h}px;object-fit:cover;border-radius:${size > 40 ? 10 : 6}px;background:${BRAND.soft};border:0;" />`
-    : `<div style="width:${size}px;height:${h}px;border-radius:${size > 40 ? 10 : 6}px;background:${BRAND.soft};"></div>`;
+    ? `<img src="${escapeHtml(url)}" width="${size}" height="${h}" alt="" style="display:block;width:${size}px;height:${h}px;object-fit:cover;background:${BRAND.tan};border:0;" />`
+    : `<div style="width:${size}px;height:${h}px;background:${BRAND.tan};"></div>`;
 };
 
 const itemRow = (item, last) => {
@@ -174,7 +190,7 @@ const itemRow = (item, last) => {
   const lineTotal = Number(item.total ?? Number(item.price || 0) * qty);
   const meta = [item.variant && !isBundle ? `Size ${escapeHtml(item.variant)}` : "", `Qty ${qty}`]
     .filter(Boolean)
-    .join(" &nbsp;·&nbsp; ");
+    .join(" &nbsp;/&nbsp; ");
   const line = last ? "" : `border-bottom:1px solid ${BRAND.border};`;
 
   const bundleList = isBundle
@@ -185,8 +201,8 @@ const itemRow = (item, last) => {
             (p) => `
         <tr>
           <td valign="middle" style="padding:3px 10px 3px 0;">${thumb(p.mainImage, 28)}</td>
-          <td valign="middle" style="padding:3px 0;font-family:${FONT};font-size:12px;line-height:17px;color:${BRAND.muted};">
-            ${escapeHtml(p.title)}${p.variant ? ` &nbsp;·&nbsp; Size ${escapeHtml(p.variant)}` : ""}
+          <td valign="middle" style="padding:3px 0;font-family:${MONO};font-size:11px;line-height:17px;color:${BRAND.muted};">
+            ${escapeHtml(p.title)}${p.variant ? ` &nbsp;/&nbsp; Size ${escapeHtml(p.variant)}` : ""}
           </td>
         </tr>`,
           )
@@ -198,12 +214,12 @@ const itemRow = (item, last) => {
 <tr>
   <td valign="top" width="72" style="width:72px;padding:16px 14px 16px 0;${line}">${thumb(item.mainImage, 72)}</td>
   <td valign="top" style="padding:16px 0;${line}">
-    ${isBundle ? `<span style="display:inline-block;margin-bottom:6px;padding:3px 8px;border-radius:999px;background:${BRAND.black};color:${BRAND.accent};font-family:${FONT};font-size:9px;line-height:12px;font-weight:700;letter-spacing:1.2px;">${item.customBundle ? "CUSTOM BUNDLE" : "BUNDLE"}</span>` : ""}
-    <div style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${BRAND.text};">${escapeHtml(item.title)}</div>
-    <div style="margin-top:4px;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.muted};">${meta}</div>
+    ${isBundle ? `<span style="display:inline-block;margin-bottom:6px;padding:3px 8px;background:${BRAND.black};color:${BRAND.paper};font-family:${MONO};font-size:9px;line-height:12px;font-weight:700;letter-spacing:1px;">${item.customBundle ? "CUSTOM BUNDLE" : "BUNDLE"}</span>` : ""}
+    <div style="font-family:${MONO};font-size:13px;line-height:20px;font-weight:700;color:${BRAND.text};">${escapeHtml(item.title)}</div>
+    <div style="margin-top:4px;font-family:${MONO};font-size:11px;line-height:18px;color:${BRAND.muted};">${meta}</div>
     ${bundleList}
   </td>
-  <td valign="top" align="right" style="padding:16px 0 16px 12px;white-space:nowrap;font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${BRAND.text};${line}">${money(lineTotal)}</td>
+  <td valign="top" align="right" style="padding:16px 0 16px 12px;white-space:nowrap;font-family:${MONO};font-size:13px;line-height:20px;font-weight:700;color:${BRAND.text};${line}">${money(lineTotal)}</td>
 </tr>`;
 };
 
@@ -240,15 +256,15 @@ ${keyValues(rows)}
 <div style="height:1px;line-height:1px;font-size:1px;background:${BRAND.border};margin:12px 0;">&nbsp;</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr>
-    <td style="font-family:${FONT};font-size:15px;line-height:22px;font-weight:700;color:${BRAND.text};">
+    <td style="font-family:${MONO};font-size:12px;line-height:22px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:${BRAND.text};">
       ${isPaid(order) ? "Total paid" : isPrepaid(order) ? "Order total" : "To pay on delivery"}
     </td>
-    <td align="right" style="font-family:${FONT};font-size:20px;line-height:26px;font-weight:900;color:${BRAND.text};">${money(orderTotal(order))}</td>
+    <td align="right" style="font-family:${DISPLAY};font-size:30px;line-height:34px;font-weight:700;color:${BRAND.accent};">${money(orderTotal(order))}</td>
   </tr>
 </table>
 ${
   totalSaving > 0
-    ? `${spacer(12)}<div style="padding:10px 12px;border-radius:10px;background:#F6FDE9;font-family:${FONT};font-size:12px;line-height:17px;font-weight:700;color:${BRAND.green};text-align:center;">You saved ${money(totalSaving)} on this order</div>`
+    ? `${spacer(12)}<div style="padding:10px 12px;background:${BRAND.soft};font-family:${MONO};font-size:11px;line-height:17px;font-weight:700;letter-spacing:0.3px;text-transform:uppercase;color:${BRAND.green};text-align:center;">You saved ${money(totalSaving)} on this order</div>`
     : ""
 }`);
 };
@@ -283,7 +299,7 @@ const detailsCard = (order, showEta) => {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
   <tr>
     <td class="stack" width="50%" valign="top" style="padding-right:6px;">
-      ${card(`${label("Delivering to")}${spacer(8)}<div style="font-family:${FONT};font-size:13px;line-height:20px;color:${BRAND.text};">${address || "—"}</div>`)}
+      ${card(`${label("Delivering to")}${spacer(8)}<div style="font-family:${MONO};font-size:12px;line-height:20px;color:${BRAND.text};">${address || "—"}</div>`)}
     </td>
     <td class="stack stack-gap" width="50%" valign="top" style="padding-left:6px;">
       ${card(`${label("Order details")}${spacer(4)}${info}`)}
@@ -295,8 +311,8 @@ const detailsCard = (order, showEta) => {
 const helpCard = (order) =>
   card(
     `
-<div style="font-family:${FONT};font-size:14px;line-height:20px;font-weight:700;color:${BRAND.text};">Need help with this order?</div>
-<div style="margin-top:3px;font-family:${FONT};font-size:13px;line-height:19px;color:${BRAND.muted};">
+<div style="font-family:${MONO};font-size:12px;line-height:18px;font-weight:700;letter-spacing:0.4px;text-transform:uppercase;color:${BRAND.text};">Need help with this order?</div>
+<div style="margin-top:5px;font-family:${MONO};font-size:12px;line-height:20px;color:${BRAND.muted};">
   Write to <a href="mailto:${BRAND.support}" style="color:${BRAND.text};font-weight:700;">${BRAND.support}</a>
   with your order number <strong style="color:${BRAND.text};">${escapeHtml(order?.orderNumber)}</strong> and we'll sort it out.
 </div>`,
@@ -304,10 +320,12 @@ const helpCard = (order) =>
   );
 
 /* =========================================================
-   PAGE LAYOUT
+   PAGE SHELL (shared by every email)
 ========================================================= */
 
-const layout = ({ preheader, badge, title, intro, flow, step, notices, cta, secondary, order }) => `<!DOCTYPE html>
+// Wraps `rows` (table rows inside the 600px column) in the common page: head, header, footer.
+// `rightOfLogo` is the small text at the right of the header; `footerNote` the line above the copyright.
+const shell = ({ preheader, rightOfLogo, rows, footerLinks, footerNote }) => `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -315,13 +333,15 @@ const layout = ({ preheader, badge, title, intro, flow, step, notices, cta, seco
 <meta name="x-apple-disable-message-reformatting" />
 <meta name="color-scheme" content="light only" />
 <title>${BRAND.name}</title>
+<link href="${FONT_LINK}" rel="stylesheet" />
 <style>
   @media only screen and (max-width:620px) {
     .container { width:100% !important; }
-    .px { padding-left:18px !important; padding-right:18px !important; }
+    .px { padding-left:20px !important; padding-right:20px !important; }
     .stack { display:block !important; width:100% !important; padding:0 !important; }
     .stack-gap { padding-top:12px !important; }
-    .title { font-size:26px !important; line-height:32px !important; }
+    .title { font-size:36px !important; line-height:38px !important; }
+    .code { font-size:34px !important; letter-spacing:8px !important; }
   }
 </style>
 </head>
@@ -331,70 +351,37 @@ const layout = ({ preheader, badge, title, intro, flow, step, notices, cta, seco
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.bg};">
 <tr><td align="center" style="padding:28px 12px;">
 
-<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;">
+<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:${BRAND.paper};border:1px solid ${BRAND.border};">
 
   <!-- Brand bar -->
   <tr>
-    <td class="px" style="background:${BRAND.black};border-radius:18px 18px 0 0;padding:22px 32px;">
+    <td class="px" style="background:${BRAND.black};padding:22px 32px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td>
-            <a href="${BRAND.url}" style="text-decoration:none;font-family:${FONT};font-size:22px;line-height:26px;font-weight:900;letter-spacing:6px;color:${BRAND.white};">${BRAND.name}</a>
+            <a href="${BRAND.url}" style="text-decoration:none;font-family:'Archivo Black','Arial Black',Arial,sans-serif;font-size:22px;line-height:26px;font-weight:900;font-style:italic;letter-spacing:-0.5px;color:${BRAND.paper};">${BRAND.name}</a>
           </td>
-          <td align="right">
-            <span style="display:inline-block;padding:6px 12px;border-radius:999px;background:${BRAND.accent};font-family:${FONT};font-size:10px;line-height:12px;font-weight:700;letter-spacing:1.4px;color:${BRAND.black};text-transform:uppercase;">${escapeHtml(badge)}</span>
-          </td>
+          <td align="right" style="font-family:${MONO};font-size:11px;line-height:16px;letter-spacing:0.6px;text-transform:uppercase;color:${BRAND.tan};">${rightOfLogo || ""}</td>
         </tr>
       </table>
     </td>
   </tr>
   <tr><td style="height:4px;background:${BRAND.accent};font-size:1px;line-height:4px;">&nbsp;</td></tr>
 
-  <!-- Hero -->
-  <tr>
-    <td class="px" style="background:${BRAND.white};padding:36px 32px 8px;">
-      <div class="title" style="font-family:${FONT};font-size:30px;line-height:36px;font-weight:900;letter-spacing:-0.5px;color:${BRAND.text};">${title}</div>
-      <div style="margin-top:12px;font-family:${FONT};font-size:15px;line-height:24px;color:${BRAND.muted};">${intro}</div>
-      ${order?.orderNumber ? `<div style="margin-top:14px;font-family:${FONT};font-size:12px;line-height:18px;color:${BRAND.muted};">Order <strong style="color:${BRAND.text};">${escapeHtml(order.orderNumber)}</strong>${order.createdAt ? ` &nbsp;·&nbsp; ${formatDate(order.createdAt)}` : ""}</div>` : ""}
-    </td>
-  </tr>
-
-  ${flow ? `<tr><td class="px" style="background:${BRAND.white};padding:22px 32px 4px;">${progress(flow, step)}</td></tr>` : ""}
-
-  <tr>
-    <td class="px" align="center" style="background:${BRAND.white};padding:26px 32px 6px;">
-      ${button(cta.label, cta.url)}
-      ${secondary ? `<div style="margin-top:14px;font-family:${FONT};font-size:12px;line-height:18px;"><a href="${escapeHtml(secondary.url)}" style="color:${BRAND.muted};text-decoration:underline;">${escapeHtml(secondary.label)}</a></div>` : ""}
-    </td>
-  </tr>
-
-  <!-- Cards -->
-  <tr>
-    <td class="px" style="background:${BRAND.white};padding:24px 32px 32px;border-radius:0 0 18px 18px;">
-      ${notices.map((n) => n + spacer(12)).join("")}
-      ${itemsCard(order)}
-      ${spacer(12)}
-      ${priceCard(order)}
-      ${spacer(12)}
-      ${detailsCard(order, flow === "order" && step < 4)}
-      ${spacer(12)}
-      ${helpCard(order)}
-    </td>
-  </tr>
+  ${rows}
 
   <!-- Footer -->
   <tr>
-    <td class="px" align="center" style="padding:26px 32px 8px;">
-      <div style="font-family:${FONT};font-size:14px;line-height:18px;font-weight:900;letter-spacing:5px;color:${BRAND.text};">${BRAND.name}</div>
-      <div style="margin-top:12px;font-family:${FONT};font-size:12px;line-height:18px;">
-        <a href="${BRAND.url}" style="color:${BRAND.muted};text-decoration:none;">Shop</a>
-        &nbsp;&nbsp;·&nbsp;&nbsp;
-        <a href="${escapeHtml(trackUrl(order))}" style="color:${BRAND.muted};text-decoration:none;">Track order</a>
-        &nbsp;&nbsp;·&nbsp;&nbsp;
-        <a href="mailto:${BRAND.support}" style="color:${BRAND.muted};text-decoration:none;">Help</a>
+    <td class="px" align="center" style="background:${BRAND.black};padding:30px 32px;">
+      <div style="font-family:'Archivo Black','Arial Black',Arial,sans-serif;font-size:18px;line-height:22px;font-weight:900;font-style:italic;letter-spacing:-0.4px;color:${BRAND.paper};">${BRAND.name}</div>
+      <div style="margin-top:4px;font-family:${MONO};font-size:10px;line-height:15px;letter-spacing:1px;text-transform:uppercase;color:${BRAND.accent};">Wear your story.</div>
+      <div style="margin-top:16px;font-family:${MONO};font-size:11px;line-height:18px;letter-spacing:0.5px;text-transform:uppercase;">
+        ${footerLinks
+          .map((l) => `<a href="${escapeHtml(l.url)}" style="color:${BRAND.tan};text-decoration:none;">${l.label}</a>`)
+          .join("&nbsp;&nbsp;/&nbsp;&nbsp;")}
       </div>
-      <div style="margin-top:14px;font-family:${FONT};font-size:11px;line-height:17px;color:#9A9A94;">
-        You're getting this email because you placed an order at garrib.com.<br/>
+      <div style="margin-top:16px;font-family:${MONO};font-size:11px;line-height:17px;color:#A89A8D;">
+        ${footerNote}<br/>
         © ${new Date().getFullYear()} ${BRAND.name}. All rights reserved.
       </div>
     </td>
@@ -405,6 +392,109 @@ const layout = ({ preheader, badge, title, intro, flow, step, notices, cta, seco
 </table>
 </body>
 </html>`;
+
+/* =========================================================
+   ORDER / RETURN EMAIL LAYOUT
+========================================================= */
+
+const layout = ({ preheader, badge, title, intro, flow, step, notices, cta, secondary, order }) =>
+  shell({
+    preheader,
+    rightOfLogo: order?.orderNumber ? escapeHtml(order.orderNumber) : "",
+    footerLinks: [
+      { label: "Shop", url: BRAND.url },
+      { label: "Track order", url: trackUrl(order) },
+      { label: "Help", url: `mailto:${BRAND.support}` },
+    ],
+    footerNote: "You're getting this email because you placed an order at garrib.com.",
+    rows: `
+  <!-- Hero -->
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:38px 32px 8px;">
+      ${label(escapeHtml(badge))}
+      <div class="title" style="margin-top:14px;font-family:${DISPLAY};font-size:44px;line-height:46px;font-weight:700;letter-spacing:-0.5px;text-transform:uppercase;color:${BRAND.text};">${title}</div>
+      <div style="margin-top:16px;font-family:${MONO};font-size:13px;line-height:22px;color:${BRAND.muted};">${intro}</div>
+      ${order?.orderNumber ? `<div style="margin-top:16px;font-family:${MONO};font-size:11px;line-height:18px;letter-spacing:0.4px;text-transform:uppercase;color:${BRAND.muted};">Order <strong style="color:${BRAND.text};">${escapeHtml(order.orderNumber)}</strong>${order.createdAt ? ` &nbsp;/&nbsp; ${formatDate(order.createdAt)}` : ""}</div>` : ""}
+    </td>
+  </tr>
+
+  ${flow ? `<tr><td class="px" style="background:${BRAND.paper};padding:24px 32px 4px;">${progress(flow, step)}</td></tr>` : ""}
+
+  <tr>
+    <td class="px" align="center" style="background:${BRAND.paper};padding:28px 32px 6px;">
+      ${button(cta.label, cta.url)}
+      ${secondary ? `<div style="margin-top:16px;font-family:${MONO};font-size:11px;line-height:18px;letter-spacing:0.4px;text-transform:uppercase;"><a href="${escapeHtml(secondary.url)}" style="color:${BRAND.text};text-decoration:underline;">${escapeHtml(secondary.label)}</a></div>` : ""}
+    </td>
+  </tr>
+
+  <!-- Cards -->
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:26px 32px 34px;">
+      ${notices.map((n) => n + spacer(12)).join("")}
+      ${itemsCard(order)}
+      ${spacer(12)}
+      ${priceCard(order)}
+      ${spacer(12)}
+      ${detailsCard(order, flow === "order" && step < 4)}
+      ${spacer(12)}
+      ${helpCard(order)}
+    </td>
+  </tr>`,
+  });
+
+/* =========================================================
+   SIGN-IN CODE EMAIL
+========================================================= */
+
+export const getOtpEmail = (otp, minutes = 10) => {
+  const code = escapeHtml(otp);
+
+  return {
+    subject: "Your ENDPOINT sign-in code",
+    text: [
+      BRAND.name,
+      "",
+      `Your sign-in code is ${otp}`,
+      "",
+      `It works for ${minutes} minutes. If you didn't ask for it, ignore this email. Never share this code with anyone.`,
+      "",
+      `Help: ${BRAND.support}`,
+    ].join("\n"),
+    html: shell({
+      preheader: `${otp} is your ENDPOINT sign-in code`,
+      rightOfLogo: "Sign in",
+      footerLinks: [
+        { label: "Shop", url: BRAND.url },
+        { label: "Help", url: `mailto:${BRAND.support}` },
+      ],
+      footerNote: "You're getting this email because someone asked to sign in to ENDPOINT with this address.",
+      rows: `
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:38px 32px 10px;">
+      ${label("Verification code")}
+      <div class="title" style="margin-top:14px;font-family:${DISPLAY};font-size:44px;line-height:46px;font-weight:700;letter-spacing:-0.5px;text-transform:uppercase;color:${BRAND.text};">Your sign-in code.</div>
+      <div style="margin-top:16px;font-family:${MONO};font-size:13px;line-height:22px;color:${BRAND.muted};">Enter this code to continue signing in to your ENDPOINT account. It works for <strong style="color:${BRAND.text};">${minutes} minutes</strong>.</div>
+    </td>
+  </tr>
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:22px 32px 8px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td align="center" bgcolor="${BRAND.black}" style="background:${BRAND.black};padding:30px 12px;">
+            <div class="code" style="font-family:${MONO};font-size:44px;line-height:48px;font-weight:700;letter-spacing:12px;color:${BRAND.paper};">${code}</div>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:22px 32px 34px;">
+      ${notice("Keep it private", "Never share this code with anyone. ENDPOINT will never ask you for it. If you didn't ask for it, you can safely ignore this email.", "info")}
+    </td>
+  </tr>`,
+    }),
+  };
+};
 
 /* =========================================================
    PLAIN-TEXT VERSION (for clients that block HTML)
@@ -705,6 +795,20 @@ const CONTENT = {
     step: 3,
   }),
 
+  /* ---------- Admin "send the customer an update" ---------- */
+
+  update: (order) => ({
+    subject: "An update on your order",
+    badge: "Order update",
+    title: "An update on your order.",
+    message: `your order status is now "${String(order?.orderStatus || "updated")}".`,
+    flow: (() => {
+      const step = ORDER_STEP[String(order?.orderStatus || "").toLowerCase()];
+      return step === undefined ? null : "order";
+    })(),
+    step: ORDER_STEP[String(order?.orderStatus || "").toLowerCase()],
+  }),
+
   /* ---------- Tracking link on request ---------- */
 
   tracking: (order) => {
@@ -754,4 +858,80 @@ export const getEmailTemplate = ({ status, order, actor, reason }) => {
       order,
     }),
   };
+};
+
+/* =========================================================
+   ADMIN: TEMPLATE LIST + CAMPAIGN EMAIL
+========================================================= */
+
+// What the admin can pick when (re)sending an order email.
+const TEMPLATE_LABELS = [
+  ["Order", [["placed", "Order placed"], ["pending", "Payment pending"], ["confirmed", "Order confirmed"], ["shipped", "Shipped"], ["out for delivery", "Out for delivery"], ["delivered", "Delivered"], ["cancelled", "Cancelled"], ["refunded", "Refunded"], ["tracking", "Tracking link"], ["update", "Status update"]]],
+  ["Return", [["return requested", "Return requested"], ["return approved", "Return approved"], ["return rejected", "Return declined"], ["returned", "Return received"]]],
+  ["Exchange", [["exchange requested", "Exchange requested"], ["exchange approved", "Exchange approved"], ["exchange rejected", "Exchange declined"], ["exchange processing", "Exchange processing"], ["exchanged", "Exchange complete"]]],
+  ["Repair", [["repair requested", "Repair requested"], ["repair approved", "Repair approved"], ["repair rejected", "Repair declined"], ["repair processing", "Repair in progress"], ["repaired", "Repair complete"]]],
+];
+
+export const EMAIL_TEMPLATES = TEMPLATE_LABELS.flatMap(([group, items]) => items.map(([key, name]) => ({ key, label: name, group })));
+
+export const isEmailTemplate = (key) => EMAIL_TEMPLATES.some((t) => t.key === String(key || "").toLowerCase());
+
+// "Hi {{firstName}}" in the subject or message becomes the customer's first name ("there" when unknown).
+const mergeFields = (text, firstNameValue) => String(text ?? "").replace(/\{\{\s*firstName\s*\}\}/gi, firstNameValue || "there");
+
+/**
+ * A message the admin wrote (Admin → Customers → Email). `type` "marketing" adds the unsubscribe link,
+ * "service" is an account/order notice.
+ */
+export const getCampaignEmail = ({ subject, heading, message, ctaLabel, ctaUrl, firstName: first, unsubscribeUrl, type = "marketing" }) => {
+  const name = String(first || "").trim() || "there";
+  const finalSubject = mergeFields(subject, name);
+  const body = String(message ?? "")
+    .replace(/\r/g, "")
+    .split(/\n{2,}/)
+    .map((p) => mergeFields(p, name).trim())
+    .filter(Boolean);
+  const title = mergeFields(heading || subject, name);
+  const marketing = type !== "service";
+  const hasCta = ctaLabel && /^https?:\/\//i.test(String(ctaUrl || ""));
+
+  const html = shell({
+    preheader: body[0] ? body[0].slice(0, 110) : finalSubject,
+    rightOfLogo: marketing ? "News" : "Notice",
+    footerLinks: [
+      { label: "Shop", url: BRAND.url },
+      { label: "Help", url: `mailto:${BRAND.support}` },
+      ...(marketing && unsubscribeUrl ? [{ label: "Unsubscribe", url: unsubscribeUrl }] : []),
+    ],
+    footerNote: marketing
+      ? "You're getting this email because you shop with or subscribed to ENDPOINT at garrib.com."
+      : "This is a service message about your ENDPOINT account or orders.",
+    rows: `
+  <tr>
+    <td class="px" style="background:${BRAND.paper};padding:38px 32px 8px;">
+      ${label(marketing ? "From ENDPOINT" : "Important")}
+      <div class="title" style="margin-top:14px;font-family:${DISPLAY};font-size:44px;line-height:46px;font-weight:700;letter-spacing:-0.5px;text-transform:uppercase;color:${BRAND.text};">${escapeHtml(title)}</div>
+      <div style="margin-top:18px;font-family:${MONO};font-size:13px;line-height:22px;color:${BRAND.text};">
+        ${body.map((p) => `<p style="margin:0 0 14px;">${escapeHtml(p).replace(/\n/g, "<br/>")}</p>`).join("")}
+      </div>
+    </td>
+  </tr>
+  ${hasCta ? `<tr><td class="px" align="center" style="background:${BRAND.paper};padding:14px 32px 6px;">${button(ctaLabel, ctaUrl)}</td></tr>` : ""}
+  <tr><td class="px" style="background:${BRAND.paper};padding:26px 32px 34px;">
+    ${card(`<div style="font-family:${MONO};font-size:12px;line-height:20px;color:${BRAND.muted};">Questions? Write to <a href="mailto:${BRAND.support}" style="color:${BRAND.text};font-weight:700;">${BRAND.support}</a> and we'll help.</div>`, { bg: BRAND.soft })}
+  </td></tr>`,
+  });
+
+  const text = [
+    BRAND.name,
+    "",
+    title,
+    "",
+    ...body.flatMap((p) => [p, ""]),
+    ...(hasCta ? [`${ctaLabel}: ${ctaUrl}`, ""] : []),
+    `Help: ${BRAND.support}`,
+    ...(marketing && unsubscribeUrl ? [`Unsubscribe: ${unsubscribeUrl}`] : []),
+  ].join("\n");
+
+  return { subject: finalSubject, text, html };
 };

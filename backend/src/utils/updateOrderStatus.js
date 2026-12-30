@@ -3,6 +3,7 @@ import {Order} from "../models/Order.js"; // adjust path to your model
 import { isValidObjectId } from "mongoose";
 import { getEmailTemplate } from "./emailTemplates.js";
 import { sendEmail } from "./sendEmail.js";
+import { orderEmailMeta } from "./emailLog.js";
 import { createNotification } from "./createNotification.js";
 export const VALID_STATUSES = [
   "pending", "confirmed", "dispatched", "shipped",
@@ -85,7 +86,7 @@ await Order.findByIdAndUpdate(
     $set: { orderStatus: normalized, updatedAt: new Date() },
     $push: { statusHistory: { $each: [historyEntry], $position: 0 } },
   },
-  { new: true, runValidators: true }
+  { returnDocument: "after", runValidators: true }
 );
 
 // 🔥 FETCH FULL DATA AGAIN (IMPORTANT)
@@ -122,6 +123,7 @@ try {
     subject: tmpl.subject,
     text: tmpl.text,
     html: tmpl.html,
+    meta: orderEmailMeta(normalized, fullOrder, reason),
   });
 
 

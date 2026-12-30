@@ -108,3 +108,15 @@ export const formLimiter = make(60 * 1000, 5, "Too many requests, try again in a
 
 /** Image uploads. */
 export const uploadLimiter = make(15 * 60 * 1000, 30, "Too many uploads, try again later");
+
+const guestUploadLimit = make(60 * 60 * 1000, 6, "Too many uploads, try again later");
+
+/** Stricter upload limit for guests (anyone can invent a guest id). Logged-in users skip it. */
+export const guestUploadLimiter = (req, res, next) =>
+  req.user ? next() : guestUploadLimit(req, res, next);
+
+const guestCodLimit = make(60 * 60 * 1000, 8, "Too many cash-on-delivery orders, try again later");
+
+/** Guest cash-on-delivery orders are confirmed (and take stock) with no payment: limit them per IP. */
+export const guestCodLimiter = (req, res, next) =>
+  !req.user && req.body?.paymentMethod === "cod" ? guestCodLimit(req, res, next) : next();

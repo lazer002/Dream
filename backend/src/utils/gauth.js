@@ -8,7 +8,7 @@
 import { OAuth2Client } from "google-auth-library";
 import axios from "axios";
 import { User } from "../models/User.js";
-import { startSession } from "./session.js";
+import { claimVerifiedEmail, startSession } from "./session.js";
 import { str } from "./validate.js";
 
 const webClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -82,6 +82,8 @@ async function userFromGoogle(payload, loginSource) {
   if (user.googleId && user.googleId !== sub) {
     throw new GoogleAuthError(401, "This email is linked to another Google account");
   }
+
+  await claimVerifiedEmail(user);
 
   if (!user.googleId) user.googleId = sub;
   if (!user.name || user.name === "New User") user.name = name || user.name;

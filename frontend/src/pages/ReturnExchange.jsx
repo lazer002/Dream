@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import api from "@/utils/config"; // axios instance
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -188,6 +188,18 @@ function getReasonsForAction(action) {
 export default function ReturnExchangePage() {
   const { user } = useAuth();
   const [step, setStep] = useState(1);
+
+  // Each step starts at the top (the user clicked Continue far down the previous one, which left the
+  // title and the stepper half hidden under the sticky header).
+  const firstStepRender = useRef(true);
+  useEffect(() => {
+    if (firstStepRender.current) {
+      firstStepRender.current = false;
+      return;
+    }
+    if (window.lenis) window.lenis.scrollTo(0, { immediate: true, force: true });
+    else window.scrollTo(0, 0);
+  }, [step]);
 const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const urlOrderNumber = (searchParams.get("orderNumber") || "").trim().toUpperCase();

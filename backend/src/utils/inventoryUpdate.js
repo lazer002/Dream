@@ -176,7 +176,7 @@ export const syncProductStockStatus = async (
       },
     },
     {
-      new: true,
+      returnDocument: "after",
     }
   );
 
@@ -253,7 +253,7 @@ export const decreaseInventory = async (
       },
     },
     {
-      new: true,
+      returnDocument: "after",
     }
   );
 
@@ -334,7 +334,7 @@ export const increaseInventory = async (
       },
     },
     {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }
   );

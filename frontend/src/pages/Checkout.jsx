@@ -33,7 +33,7 @@ import { errorMessage } from "@/utils/session";
 export default function CheckoutPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { items, clearCart } = useCart();
+  const { items, clearCart, codFee } = useCart();
 
   const [contactEmail, setContactEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -41,8 +41,8 @@ export default function CheckoutPage() {
   const [address, setAddress] = useState("");
   const [apartment, setApartment] = useState("");
   const [city, setCity] = useState("");
-  const [state, setState] = useState("Delhi");
-  const [zip, setZip] = useState("110045");
+  const [state, setState] = useState("");
+  const [zip, setZip] = useState("");
   const [country, setCountry] = useState("India");
   const [shippingMethod, setShippingMethod] = useState("free");
   const [phone, setPhone] = useState("");
@@ -110,9 +110,11 @@ export default function CheckoutPage() {
   }, 0);
 
   const shippingFee = 0;
+  // Cash on delivery adds the fee the server announces (GET /cart); online payment does not.
+  const codCharge = paymentMethod === "cod" ? codFee || 0 : 0;
   const finalTotal = Math.max(
     0,
-    subtotal - discountValue + shippingFee
+    subtotal - discountValue + shippingFee + codCharge
   );
 
   // Discount code: the server checks it and works out the amount
@@ -228,7 +230,7 @@ export default function CheckoutPage() {
       setAddress(data.address || "");
       setApartment(data.apartment || "");
       setCity(data.city || "");
-      setState(data.state || "Delhi");
+      setState(data.state || "");
       setZip(data.zip || "");
       setCountry(data.country || "India");
       setPhone(data.phone || "");
@@ -918,11 +920,14 @@ export default function CheckoutPage() {
                   {items.map((item) => {
                     const isBundle = !!item.bundle || !!item.customBundle;
 
-                    const key = item.bundle
-                      ? item.bundle._id
-                      : item.customBundle
-                        ? item._id
-                        : `${item.product?._id}-${item.size || "default"}`;
+                    // the cart line's own id is unique; a bundle has no _id of its own (that was an undefined key)
+                    const key =
+                      item._id ??
+                      (item.bundle
+                        ? item.bundle.publicId
+                        : item.customBundle
+                          ? item.customBundle.title
+                          : `${item.product?._id}-${item.size || "default"}`);
 
                     const imageSrc = isBundle
                       ? item.mainImage || item.bundle?.mainImage || item.bundle?.images?.[0] || "/placeholder.jpg"
@@ -1082,6 +1087,13 @@ export default function CheckoutPage() {
                     <span className="text-[var(--ed-tan)]">Shipping</span>
                     <span className="font-bold">Free</span>
                   </div>
+
+                  {codCharge > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-[var(--ed-tan)]">Cash on delivery fee</span>
+                      <span className="font-bold">{inr2(codCharge)}</span>
+                    </div>
+                  )}
 
                   {discountValue > 0 && (
                     <div className="flex justify-between">

@@ -205,7 +205,9 @@ const [updatingItemId, setUpdatingItemId] =
           guestId: gid,
         }).unwrap();
 
-        await refetch();
+        // The cart query is switched off on admin pages: refetching it there throws ("has not been started
+        // yet"), which showed a "Failed to merge guest cart" toast and retried the merge on every page.
+        if (!isAdminPage) await refetch();
 
         sessionStorage.setItem(
           mergedKey,
@@ -230,6 +232,7 @@ const [updatingItemId, setUpdatingItemId] =
       mergedKey,
       mergeCartMutation,
       refetch,
+      isAdminPage,
     ]);
 
   // Logged out: forget the merge flags so the next login merges again.
@@ -689,6 +692,9 @@ const update = useCallback(
 
   const value = {
     items,
+
+    // What cash on delivery adds at checkout (set by the server, see GET /cart)
+    codFee: Number(data?.codFee) || 0,
 
     loading:
       isLoading ||

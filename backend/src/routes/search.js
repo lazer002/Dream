@@ -39,6 +39,7 @@ router.get("/products", async (req, res) => {
     const products = await Product.find(
       {
         published: true,
+        active: true,
 
         $or: [
 
@@ -109,7 +110,7 @@ router.get("/filter", async (req, res) => {
   try {
     const { category, minPrice, maxPrice, brand } = req.query;
 
-    const filter = { published: true };
+    const filter = { published: true, active: true };
 
     if (category) filter.category = category;
     if (brand) filter.brand = brand; // You need to add a brand field in your schema if not present
@@ -117,7 +118,12 @@ router.get("/filter", async (req, res) => {
     if (minPrice) filter.price.$gte = Number(minPrice);
     if (maxPrice) filter.price.$lte = Number(maxPrice);
 
-    const products = await Product.find(filter).limit(50).lean();
+    const products = await Product.find(filter)
+      .select(
+        "_id publicId title description details price oldPrice discount currency images sizes category tags active published onSale isNewProduct featured isOutOfStock sku slug createdAt updatedAt"
+      )
+      .limit(50)
+      .lean();
 
     if (!products.length) {
       return res.status(404).json({ error: "No matching products found" });

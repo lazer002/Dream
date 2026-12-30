@@ -3,13 +3,16 @@ import express from "express";
 import { ProductRequest } from "../models/ProductRequest.js";
 import { Product } from "../models/Product.js";
 import { optionalAuth, requireAuth, requireAdmin } from "../middleware/auth.js";
+import { email as validEmail, isObjectId, str } from "../utils/validate.js";
 
 const router = express.Router();
 
 router.post("/", formLimiter, optionalAuth, async (req, res) => {
   try {
 
-    const { productId, email, size } = req.body;
+    const productId = isObjectId(req.body?.productId) ? req.body.productId : null;
+    const email = validEmail(req.body?.email);
+    const size = str(req.body?.size, 20);
 
     if (!productId || !email || !size) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -86,7 +89,7 @@ router.patch("/:id", requireAuth, requireAdmin, async (req, res) => {
         status: "notified",
         notifiedAt: new Date(),
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     res.json({ request });

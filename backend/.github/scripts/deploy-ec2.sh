@@ -37,6 +37,19 @@ APP_DIR="/home/ubuntu/projects/UrbanZoro"
 PM2_APP_NAME="ecommerce-api"
 
 echo "======================================"
+echo "CHECKING NODE VERSION"
+echo "======================================"
+
+# mongoose 9 (package.json "engines") needs Node 20.19 or newer. Stop here, before the code is replaced and the
+# running app restarted, instead of taking the site down with a Node that cannot start it.
+echo "Node: $(node -v)"
+
+if ! node -e "const [major, minor] = process.versions.node.split(\".\").map(Number); process.exit(major > 20 || (major === 20 && minor >= 19) ? 0 : 1)"; then
+  echo "Node $(node -v) is too old: the API needs Node 20.19 or newer. Nothing was changed on this server."
+  exit 1
+fi
+
+echo "======================================"
 echo "CONFIGURING SSH"
 echo "======================================"
 

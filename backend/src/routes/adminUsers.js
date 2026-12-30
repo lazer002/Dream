@@ -42,7 +42,7 @@ router.patch('/:id', userIdOnly, async (req, res) => {
 
     if (typeof name === 'string' && name.trim()) update.name = name.trim().slice(0, 100)
 
-    const user = await User.findByIdAndUpdate(req.params.id, update, { new: true, projection: { passwordHash: 0 } })
+    const user = await User.findByIdAndUpdate(req.params.id, update, { returnDocument: "after", projection: { passwordHash: 0 } })
     if (!user) return res.status(404).json({ error: 'Not found' })
 
     // Role changed: old tokens must not keep the old role.
@@ -114,7 +114,7 @@ router.put("/category/:id", async (req, res) => {
         slug: slug || name.toLowerCase().replace(/\s+/g, "-"),
         ...(photo && { photo }) // only update if provided
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!updated) return res.status(404).json({ success: false, message: "Category not found" });
     res.json({ success: true, category: updated });

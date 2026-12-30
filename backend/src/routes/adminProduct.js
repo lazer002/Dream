@@ -196,7 +196,7 @@ const product = await Product.findByIdAndUpdate(
   req.params.productId,
   productUpdate,
   {
-    new: true,
+    returnDocument: "after",
     runValidators: true,
   }
 );
@@ -216,7 +216,7 @@ const product = await Product.findByIdAndUpdate(
         await Inventory.findOneAndUpdate(
           { product: product._id },
           { sku: product.sku },
-          { new: true }
+          { returnDocument: "after" }
         );
       }
 
@@ -247,7 +247,7 @@ const product = await Product.findByIdAndUpdate(
             },
           },
           {
-            new: true,
+            returnDocument: "after",
             upsert: true,
             runValidators: true,
           }
@@ -443,7 +443,7 @@ router.post(
             },
           },
           {
-            new: true,
+            returnDocument: "after",
             runValidators: true,
           }
         )

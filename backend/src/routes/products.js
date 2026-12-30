@@ -29,6 +29,7 @@ router.get("/by-ids", async (req, res) => {
     const products = await Product.find({
       publicId: { $in: publicIds },
       published: true,
+      active: true,
     })
       .select(
         "_id publicId title description details price oldPrice discount currency images sizes category tags active published onSale isNewProduct featured isOutOfStock sku slug createdAt updatedAt"

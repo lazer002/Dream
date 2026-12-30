@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import mongoose from "mongoose";
 const { Schema } = mongoose;
 
@@ -7,6 +8,8 @@ const ReturnItemSchema = new Schema({
 
   title: { type: String, default: "" },
   variant: { type: String, default: "" },
+  // the product photo from the order (so return pages can show the item even with no damage photos)
+  image: { type: String, default: "" },
 
   orderedQty: { type: Number, required: true, default: 1 },
   qty: { type: Number, required: true, default: 1 }, // qty being returned
@@ -70,14 +73,13 @@ const ReturnRequestSchema = new Schema({
 }, { timestamps: true });
 
 // auto-generate RMA if missing
-ReturnRequestSchema.pre("validate", function(next){
+ReturnRequestSchema.pre("validate", function(){
   if (!this.rmaNumber) {
     const d = new Date();
     const prefix = `RMA-${d.toISOString().slice(0,10).replace(/-/g,"")}`;
-    const random = Math.floor(1000 + Math.random() * 9000);
+    const random = crypto.randomInt(100000, 1000000);
     this.rmaNumber = `${prefix}-${random}`;
   }
-  next();
 });
 
 export const Return = mongoose.model("ReturnRequest", ReturnRequestSchema);

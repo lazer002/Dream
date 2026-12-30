@@ -41,16 +41,15 @@ const couponSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-couponSchema.pre("validate", function (next) {
+couponSchema.pre("validate", function () {
   if (this.type === "percent" && this.value > 90) {
-    return next(new Error("A percentage discount can be at most 90%"));
+    throw new Error("A percentage discount can be at most 90%");
   }
 
   if (this.startsAt && this.expiresAt && this.expiresAt <= this.startsAt) {
-    return next(new Error("Expiry must be after the start date"));
+    throw new Error("Expiry must be after the start date");
   }
 
-  next();
 });
 
 export const Coupon = mongoose.model("Coupon", couponSchema);

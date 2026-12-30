@@ -64,10 +64,10 @@ export async function evaluateCoupon({ code, subtotal, userId, email }) {
   }
 
   if (coupon.perUserLimit > 0) {
+    // $and: both filters use `$or`, spreading them into one object would drop one.
     const usedByOwner = await Order.countDocuments({
       discountCode: normalized,
-      ...countedOrders,
-      ...owner,
+      $and: [countedOrders, owner],
     });
     if (usedByOwner >= coupon.perUserLimit) return fail("You've already used this code");
   }
@@ -119,3 +119,50 @@ export async function usageByCode(codes) {
 
   return new Map(rows.map((r) => [r._id, { used: r.used, discountGiven: r.discountGiven }]));
 }
+
+/**
+ * Re-check a coupon's limits at the moment an online payment is confirmed.
+ * Creating an order only counts COD/paid uses, so several unpaid online orders
+ * can carry the same one-time code; whichever is paid first wins, the rest
+ * must not keep the discount.
+ *
+ * @param {object} order  the order being confirmed (not yet paid)
+ * @param {object} [session]  Mongo session when called inside a transaction
+ * @param {object} [opts]
+ * @param {boolean} [opts.earlierOnly]  count only orders created before this one
+ *   (used right after a COD order is saved: of two parallel orders, the first wins)
+ * @returns {Promise<boolean>} true when the code may still be used by this order
+ */
+export async function couponStillAllowed(order, session, { earlierOnly = false } = {}) {
+  const code = normalizeCode(order?.discountCode);
+
+  if (!code) return true;
+
+  const coupon = await Coupon.findOne({ code }).session(session || null).lean();
+
+  // Code deleted or limits switched off since checkout: don't punish the customer.
+  if (!coupon) return true;
+
+  const others = {
+    discountCode: code,
+    ...countedOrders,
+    _id: earlierOnly ? { $lt: order._id } : { $ne: order._id },
+  };
+
+  if (coupon.usageLimit > 0) {
+    const used = await Order.countDocuments(others).session(session || null);
+    if (used >= coupon.usageLimit) return false;
+  }
+
+  if (coupon.perUserLimit > 0) {
+    const owner = ownerFilter({ userId: order.userId, email: order.email });
+
+    if (owner) {
+      const usedByOwner = await Order.countDocuments({ $and: [others, owner] }).session(session || null);
+      if (usedByOwner >= coupon.perUserLimit) return false;
+    }
+  }
+
+  return true;
+}
+

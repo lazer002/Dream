@@ -172,7 +172,7 @@ productSchema.index({
   sku: "text",
 });
 
-productSchema.pre("validate", async function (next) {
+productSchema.pre("validate", async function () {
   if (!this.publicId) {
     this.publicId = crypto.randomUUID();
   }
@@ -205,7 +205,6 @@ productSchema.pre("validate", async function (next) {
 
 
 
-  next();
 });
 
 // Home / listing query: published + active, newest first (optionally one category). Without a compound index MongoDB

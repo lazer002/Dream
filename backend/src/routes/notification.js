@@ -180,7 +180,7 @@ router.post(
           },
           {
             upsert: true,
-            new: true,
+            returnDocument: "after",
           }
         );
 
@@ -624,7 +624,7 @@ router.patch(
             },
           },
           {
-            new: true,
+            returnDocument: "after",
           }
         );
 

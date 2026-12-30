@@ -4,6 +4,11 @@ import { useAuth } from "../state/AuthContext.jsx";
 import toast from "react-hot-toast";
 import { loadGoogleScript } from "../utils/loader.js";
 import { errorMessage } from "@/utils/session";
+import { motion } from "framer-motion";
+import { ArrowRight, ShieldCheck } from "lucide-react";
+import AuthShell from "../components/auth/AuthShell.jsx";
+import { AuthDivider, AuthError, AuthField, GoogleButton, rise } from "../components/auth/AuthParts.jsx";
+import { SplitHeading } from "@/components/home/Reveal";
 
 export default function Login() {
   const { login, loginWithGoogle } = useAuth();
@@ -174,197 +179,95 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f6f6] flex items-center justify-center px-5 py-10">
-      <div className="w-full max-w-[1100px]">
+    <AuthShell
+      eyebrow="Welcome back"
+      headline={["Your style.", "Your account."]}
+      blurb="Sign in to access your account, orders and saved preferences."
+    >
+      <motion.p {...rise(0)} className="ed-eyebrow mb-5 text-[var(--ed-orange)]">
+        Account
+      </motion.p>
 
-        <div className="grid overflow-hidden rounded-[28px] bg-white shadow-[0_25px_80px_rgba(0,0,0,0.10)] lg:grid-cols-2">
+      <SplitHeading
+        as="h1"
+        lines={["Sign in"]}
+        className="ed-display text-[clamp(48px,6.5vw,96px)] text-[var(--ed-brown)]"
+      />
 
-          {/* LEFT */}
-          <div className="relative hidden min-h-[720px] overflow-hidden bg-black lg:block">
-            <img
-              src="/images/3.avif"
-              alt="Fashion"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
+      <motion.p {...rise(2)} className="ed-mono ed-muted mb-9 mt-4 text-[13px] leading-[1.7]">
+        Enter your details to continue.
+      </motion.p>
 
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+      <AuthError>{error}</AuthError>
 
-            <div className="absolute bottom-12 left-12 right-12 text-white">
-              <p className="mb-4 text-[10px] uppercase tracking-[0.4em] text-white/60">
-                Welcome back
-              </p>
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <motion.div {...rise(3)}>
+          <AuthField
+            label="Email"
+            type="email"
+            name="email"
+            value={form.email}
+            onChange={handleChange}
+            placeholder="you@example.com"
+            autoComplete="email"
+            required
+            disabled={loading}
+          />
+        </motion.div>
 
-              <h2 className="text-5xl font-semibold leading-[1.05]">
-                Your style.
-                <br />
-                Your account.
-              </h2>
+        <motion.div {...rise(4)}>
+          <AuthField
+            label="Password"
+            type="password"
+            name="password"
+            value={form.password}
+            onChange={handleChange}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            required
+            disabled={loading}
+          />
+        </motion.div>
 
-              <p className="mt-6 max-w-sm text-sm leading-6 text-white/70">
-                Sign in to access your account,
-                orders and saved preferences.
-              </p>
-            </div>
-          </div>
+        <motion.div {...rise(5)}>
+          <button
+            type="submit"
+            disabled={loading}
+            className="ed-btn group h-14 w-full"
+          >
+            {loading ? "Signing in..." : "Sign In"}
+            {!loading && <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />}
+          </button>
+        </motion.div>
+      </form>
 
-          {/* RIGHT */}
-          <div className="flex min-h-[720px] items-center px-7 py-12 sm:px-14 lg:px-16">
-            <div className="mx-auto w-full max-w-[420px]">
+      <motion.div {...rise(6)}>
+        <AuthDivider />
 
-              {/* LOGO */}
-              <div className="mb-14 text-center">
-                <Link
-                  to="/"
-                  className="text-2xl font-bold tracking-[0.35em] text-black"
-                >
-                  YOUR BRAND
-                </Link>
-              </div>
+        <GoogleButton
+          btnRef={googleBtnRef}
+          onClick={handleGoogleClick}
+          disabled={loading}
+          label={loading ? "Signing in..." : "Continue with Google"}
+        />
 
-              {/* TITLE */}
-              <div className="mb-9">
-                <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.35em] text-gray-400">
-                  Account
-                </p>
-
-                <h1 className="text-4xl font-semibold tracking-tight text-black">
-                  Sign in
-                </h1>
-
-                <p className="mt-3 text-sm text-gray-500">
-                  Enter your details to continue.
-                </p>
-              </div>
-
-              {/* ERROR */}
-              {error && (
-                <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
-                  {error}
-                </div>
-              )}
-
-              {/* FORM */}
-              <form
-                onSubmit={handleSubmit}
-                className="space-y-5"
-              >
-
-                {/* EMAIL */}
-                <div>
-                  <label className="mb-2 block text-xs font-medium text-gray-600">
-                    Email
-                  </label>
-
-                  <input
-                    type="email"
-                    name="email"
-                    value={form.email}
-                    onChange={handleChange}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    required
-                    disabled={loading}
-                    className="h-13 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm text-black outline-none transition focus:border-black focus:ring-2 focus:ring-black/5 disabled:cursor-not-allowed disabled:bg-gray-50"
-                  />
-                </div>
-
-                {/* PASSWORD */}
-                <div>
-                  <label className="mb-2 block text-xs font-medium text-gray-600">
-                    Password
-                  </label>
-
-                  <input
-                    type="password"
-                    name="password"
-                    value={form.password}
-                    onChange={handleChange}
-                    placeholder="Enter your password"
-                    autoComplete="current-password"
-                    required
-                    disabled={loading}
-                    className="h-13 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm text-black outline-none transition focus:border-black focus:ring-2 focus:ring-black/5 disabled:cursor-not-allowed disabled:bg-gray-50"
-                  />
-                </div>
-
-                {/* SIGN IN */}
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="h-[54px] w-full rounded-full bg-black text-sm font-semibold uppercase tracking-[0.2em] text-white transition hover:bg-white hover:text-black hover:ring-1 hover:ring-black disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {loading
-                    ? "Signing in..."
-                    : "Sign In"}
-                </button>
-              </form>
-
-              {/* DIVIDER */}
-              <div className="my-8 flex items-center gap-4">
-                <div className="h-px flex-1 bg-gray-200" />
-
-                <span className="text-[9px] font-semibold uppercase tracking-[0.25em] text-gray-400">
-                  Or
-                </span>
-
-                <div className="h-px flex-1 bg-gray-200" />
-              </div>
-
-              {/* GOOGLE */}
-              <button
-                type="button"
-                onClick={handleGoogleClick}
-                disabled={loading}
-                className="relative flex h-[54px] w-full items-center justify-center gap-3 overflow-hidden rounded-full border border-black bg-white text-sm font-semibold text-black transition hover:bg-black hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <img
-                  src="/images/icons8-google-logo-100.png"
-                  alt="Google"
-                  className="h-5 w-5"
-                />
-
-                <span>
-                  {loading
-                    ? "Signing in..."
-                    : "Continue with Google"}
-                </span>
-
-                <div
-                  ref={googleBtnRef}
-                  className="pointer-events-none absolute inset-0 opacity-0"
-                />
-              </button>
-
-              {/* REGISTER */}
-              <p className="mt-9 text-center text-xs text-gray-500">
-                Don't have an account?
-
-                <Link
-                  to="/register"
-                  className="ml-2 font-semibold text-black underline underline-offset-4"
-                >
-                  Create account
-                </Link>
-              </p>
-
-              {/* BACK */}
-              <div className="mt-7 text-center">
-                <Link
-                  to="/"
-                  className="text-[10px] font-semibold uppercase tracking-[0.25em] text-gray-400 hover:text-black"
-                >
-                  Back to store
-                </Link>
-              </div>
-
-            </div>
-          </div>
-        </div>
-
-        <p className="mt-5 text-center text-[9px] uppercase tracking-[0.3em] text-gray-400">
-          Secure authentication
+        <p className="ed-mono ed-muted mt-9 text-center text-[12px] leading-[1.7]">
+          Don't have an account?
+          <Link to="/register" className="ml-2 font-bold text-[var(--ed-brown)] underline decoration-[var(--ed-orange)] decoration-2 underline-offset-4 transition-colors hover:text-[var(--ed-orange)]">
+            Create account
+          </Link>
         </p>
-      </div>
-    </div>
+
+        <div className="ed-eyebrow ed-muted mt-6 flex items-center justify-center gap-6">
+          <Link to="/" className="transition hover:text-[var(--ed-orange)]">
+            Back to store
+          </Link>
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Secure sign in
+          </span>
+        </div>
+      </motion.div>
+    </AuthShell>
   );
 }

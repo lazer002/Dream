@@ -11,6 +11,8 @@ import {
   useSearchParams,
 } from "react-router-dom";
 
+import { motion } from "framer-motion";
+
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,6 +34,10 @@ import {
 
 import api from "@/utils/config";
 import { errorMessage } from "@/utils/session";
+import { useAuth } from "../state/AuthContext.jsx";
+import { Magnetic, SplitHeading } from "@/components/home/Reveal";
+import { Arrow, Rise } from "@/components/home/editorial/shared";
+import Stepper from "@/components/orders/Stepper";
 
 
 /* =========================================================
@@ -85,6 +91,12 @@ const normalizeStatus = (value = "") =>
     .replace(/[_-]/g, " ")
     .trim();
 
+// Return / exchange / repair statuses only happen after delivery.
+const isAfterSalesStatus = (value) =>
+  /^(return|exchange|repair)|^(returned|refunded|exchanged|repaired)$/.test(
+    normalizeStatus(value)
+  );
+
 const getStatusStep = (value) => {
   const status = normalizeStatus(value);
 
@@ -95,12 +107,7 @@ const getStatusStep = (value) => {
     return -1;
   }
 
-  if (
-    status.includes("deliver")
-  ) {
-    return 4;
-  }
-
+  // Checked before "deliver": "out for delivery" also contains "deliver".
   if (
     status.includes("out for")
   ) {
@@ -108,7 +115,15 @@ const getStatusStep = (value) => {
   }
 
   if (
+    status === "delivered" ||
+    isAfterSalesStatus(status)
+  ) {
+    return 4;
+  }
+
+  if (
     status.includes("ship") ||
+    status.includes("dispatch") ||
     status.includes("transit")
   ) {
     return 2;
@@ -123,6 +138,24 @@ const getStatusStep = (value) => {
   }
 
   return 0;
+};
+
+const progressTitle = (value) => {
+  const status = normalizeStatus(value);
+
+  if (isAfterSalesStatus(status)) {
+    return prettyStatus(status);
+  }
+
+  if (status === "delivered") {
+    return "Your order has been delivered";
+  }
+
+  if (status === "pending" || !status) {
+    return "We've received your order";
+  }
+
+  return "Your order is on its way";
 };
 
 const prettyStatus = (value) => {
@@ -175,7 +208,60 @@ const STATUS_STEPS = [
 
 
 /* =========================================================
-   INPUT
+   LOOK
+========================================================= */
+
+const EASE = [0.16, 1, 0.3, 1];
+
+const rise = (i) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.8, ease: EASE, delay: 0.1 + i * 0.07 },
+});
+
+const reveal = {
+  initial: { opacity: 0, y: 40 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, margin: "0px 0px -6% 0px" },
+  transition: { duration: 0.8, ease: EASE },
+};
+
+// semantic error tone (muted red on cream)
+const ERROR_BOX =
+  "border border-[color-mix(in_srgb,#C42A1F_40%,transparent)] bg-[color-mix(in_srgb,#C42A1F_8%,transparent)]";
+
+// small mono label used above values
+const LABEL = "ed-mono text-[11px] font-bold uppercase tracking-[0.04em] ed-muted";
+
+/* =========================================================
+   PROGRESS TRACK (orange line fills up to the current step)
+   lg and up: steps in a row. Smaller: steps stacked.
+========================================================= */
+
+function Dot({ done, active, Icon, index }) {
+  return (
+    <motion.span
+      initial={{ scale: 0.5, opacity: 0 }}
+      whileInView={{ scale: 1, opacity: 1 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.6, ease: EASE, delay: 0.15 + index * 0.12 }}
+      className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center border-4 border-[var(--ed-cream)] ${
+        done
+          ? "bg-[var(--ed-orange)] text-white"
+          : "bg-[var(--ed-tan)] text-[color-mix(in_srgb,var(--ed-brown)_55%,transparent)]"
+      }`}
+    >
+      {active && (
+        <span className="absolute inset-[-7px] animate-ping border border-[var(--ed-orange)] motion-reduce:animate-none" />
+      )}
+      {Icon ? <Icon className="h-4 w-4" /> : done ? <Check className="h-4 w-4" /> : null}
+    </motion.span>
+  );
+}
+
+
+/* =========================================================
+   INPUT (the storefront resets input borders globally, so the box is drawn by the wrapper)
 ========================================================= */
 
 function Field({
@@ -187,22 +273,18 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-[10px] font-bold uppercase tracking-[0.18em] text-black/45">
-        {label}
-      </span>
+      <span className={`${LABEL} mb-2 block`}>{label}</span>
 
-      <input
-        type={type}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        autoComplete={
-          type === "email"
-            ? "email"
-            : "off"
-        }
-        className="h-14 w-full rounded-none border border-black/15 bg-white px-4 text-sm text-black outline-none transition placeholder:text-black/25 focus:border-black"
-      />
+      <span className="ed-field flex h-14 items-center px-4">
+        <input
+          type={type}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          autoComplete={type === "email" ? "email" : "off"}
+          className="h-full w-full min-w-0 bg-transparent outline-none"
+        />
+      </span>
     </label>
   );
 }
@@ -213,6 +295,7 @@ function Field({
 ========================================================= */
 
 function SearchCard({
+  signedIn,
   email,
   setEmail,
   orderNumber,
@@ -224,123 +307,76 @@ function SearchCard({
   onSubmit,
 }) {
   return (
-    <div className="border border-black/10 bg-white">
-
-      <div className="border-b border-black/10 px-6 py-6 sm:px-8">
-
-        <div className="flex items-start justify-between gap-5">
-
-          <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-black/40">
-              Find an order
-            </p>
-
-            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.025em]">
-              Order lookup
-            </h2>
-          </div>
-
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center bg-black text-white">
-            <Search className="h-4 w-4" />
-          </div>
-
+    <motion.div {...rise(3)} className="ed-panel-line p-6 sm:p-8">
+      <div className="flex items-start justify-between gap-5">
+        <div>
+          <p className="ed-eyebrow ed-muted">[ Find an order ]</p>
+          <h2 className="ed-display mt-3 text-[clamp(30px,3.6vw,48px)]">Order lookup</h2>
         </div>
 
+        <span className="ed-cut-tr flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-orange)] text-white">
+          <Search className="h-5 w-5" />
+        </span>
       </div>
 
-      <form
-        onSubmit={onSubmit}
-        className="p-6 sm:p-8"
-      >
-
+      <form onSubmit={onSubmit} className="mt-8">
         <div className="grid gap-5 sm:grid-cols-2">
-
           <Field
-            label="Email address"
+            label={signedIn ? "Email address (optional)" : "Email address"}
             type="email"
             value={email}
-            onChange={(event) =>
-              setEmail(
-                event.target.value
-              )
-            }
+            onChange={(event) => setEmail(event.target.value)}
             placeholder="you@example.com"
           />
 
           <Field
             label="Order number"
             value={orderNumber}
-            onChange={(event) =>
-              setOrderNumber(
-                event.target.value.toUpperCase()
-              )
-            }
+            onChange={(event) => setOrderNumber(event.target.value.toUpperCase())}
             placeholder="GAR-2026-0001"
           />
-
         </div>
 
         {error && (
-          <div className="mt-5 flex items-start gap-3 border-l-2 border-red-500 bg-red-50 px-4 py-3">
-
-            <X className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
-
-            <p className="text-xs leading-5 text-red-600">
-              {error}
-            </p>
-
+          <div role="alert" className={`mt-5 flex items-start gap-3 px-4 py-3.5 ${ERROR_BOX}`}>
+            <X className="mt-0.5 h-4 w-4 shrink-0 text-[#C42A1F]" />
+            <p className="ed-mono text-[12px] leading-[1.7] text-[#C42A1F]">{error}</p>
           </div>
         )}
 
-        <div className="mt-7 flex flex-col gap-5 border-t border-black/10 pt-6 sm:flex-row sm:items-center sm:justify-between">
-
+        <div className="ed-hair mt-8 flex flex-col gap-5 border-t pt-6 sm:flex-row sm:items-center sm:justify-between">
           <label className="flex cursor-pointer items-center gap-3">
-
             <span
-              className={`flex h-4 w-4 items-center justify-center border ${
+              className={`flex h-5 w-5 items-center justify-center border transition ${
                 remember
-                  ? "border-black bg-black"
-                  : "border-black/25"
+                  ? "border-[var(--ed-orange)] bg-[var(--ed-orange)]"
+                  : "border-[color-mix(in_srgb,var(--ed-brown)_50%,transparent)]"
               }`}
             >
-              {remember && (
-                <Check className="h-3 w-3 text-white" />
-              )}
+              {remember && <Check className="h-3.5 w-3.5 text-white" />}
             </span>
 
             <input
               type="checkbox"
               checked={remember}
-              onChange={() =>
-                setRemember(
-                  (current) => !current
-                )
-              }
+              onChange={() => setRemember((current) => !current)}
               className="sr-only"
             />
 
-            <span className="text-[10px] text-black/50">
-              Remember my order details
-            </span>
-
+            <span className="ed-mono ed-muted text-[12px]">Remember my order details</span>
           </label>
 
-        <button
-  type="submit"
-  disabled={loading}
-  className="flex h-10 w-[170px] items-center justify-center gap-3 bg-black text-[10px] font-bold uppercase tracking-[0.18em] text-white transition hover:bg-black/80 disabled:cursor-not-allowed disabled:opacity-50"
->
-  {loading ? "Searching..." : "Track order"}
-
-  {!loading && (
-    <ArrowUpRight className="h-3 w-3" />
-  )}
-</button>
-
+          <Magnetic>
+            <button type="submit" disabled={loading} className="ed-btn group h-14 px-9">
+              {loading ? "Searching..." : "Track order"}
+              {!loading && (
+                <ArrowUpRight className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+              )}
+            </button>
+          </Magnetic>
         </div>
-
       </form>
-    </div>
+    </motion.div>
   );
 }
 
@@ -351,52 +387,39 @@ function SearchCard({
 
 function HelpCard() {
   return (
-    <div className="relative overflow-hidden bg-black px-7 py-8 text-white sm:px-8">
-
-      <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full border border-white/10" />
-
+    <motion.div
+      {...rise(4)}
+      className="ed-cut-p-tr relative overflow-hidden bg-[var(--ed-brown)] p-7 text-[var(--ed-cream)] sm:p-8"
+    >
       <div className="relative">
-
-        <div className="mb-8 flex h-11 w-11 items-center justify-center border border-white/15">
+        <span className="mb-8 flex h-12 w-12 items-center justify-center border border-[color-mix(in_srgb,var(--ed-cream)_30%,transparent)]">
           <ShieldCheck className="h-5 w-5 stroke-[1.4]" />
-        </div>
+        </span>
 
-        <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-white/40">
-          Need help?
+        <p className="ed-eyebrow text-[var(--ed-orange)]">[ Need help? ]</p>
+
+        <h3 className="ed-display mt-3 text-[clamp(30px,3.2vw,44px)]">We've got you.</h3>
+
+        <p className="ed-mono mt-4 max-w-xs text-[12px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_70%,transparent)]">
+          Your order number can be found in your confirmation email.
         </p>
 
-        <h3 className="mt-2 text-2xl font-semibold tracking-[-0.02em]">
-          We've got you.
-        </h3>
-
-        <p className="mt-4 max-w-xs text-sm leading-6 text-white/50">
-          Your order number can be found
-          in your confirmation email.
-        </p>
-
-        <div className="mt-8 border-t border-white/10 pt-6">
-
+        <div className="mt-8 border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-5">
           {[
             "Use the email from checkout",
             "Order number is case insensitive",
             "Tracking updates appear automatically",
           ].map((item) => (
-            <div
-              key={item}
-              className="flex items-center gap-3 py-2"
-            >
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-white/45" />
-
-              <span className="text-xs text-white/55">
+            <div key={item} className="flex items-center gap-3 py-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--ed-orange)]" />
+              <span className="ed-mono text-[12px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_85%,transparent)]">
                 {item}
               </span>
             </div>
           ))}
-
         </div>
-
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -411,79 +434,44 @@ function OrderHeader({
   onCopy,
 }) {
   return (
-    <div className="border-b border-black/10 bg-white px-6 py-7 sm:px-9">
+    <header className="ed-hair flex flex-col justify-between gap-8 border-b pb-8 lg:flex-row lg:items-end">
+      <div className="min-w-0">
+        <p className="ed-eyebrow ed-muted mb-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+          [ Order confirmed
+          <span className="h-1 w-1 rounded-full bg-[var(--ed-orange)]" />
+          {date(order.createdAt)} ]
+        </p>
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+        <SplitHeading
+          as="h2"
+          lines={[String(order.orderNumber || order._id || "")]}
+          className="ed-display break-all text-[clamp(34px,6.5vw,104px)] leading-[0.92] text-[var(--ed-brown)]"
+        />
+
+        <motion.div {...rise(3)} className="mt-5">
+          <button type="button" onClick={onCopy} className="ed-btn-line h-10 px-5 text-[11px]">
+            <Copy className="h-3.5 w-3.5" />
+            {copied ? "Copied" : "Copy order number"}
+          </button>
+        </motion.div>
+      </div>
+
+      <motion.div {...rise(4)} className="flex items-center gap-8">
+        <div>
+          <p className={LABEL}>Status</p>
+          <p className="ed-display mt-2 text-[clamp(20px,2vw,28px)] text-[var(--ed-orange)]">
+            {prettyStatus(order.orderStatus)}
+          </p>
+        </div>
+
+        <div className="ed-hair h-10 w-px border-l" />
 
         <div>
-
-          <div className="mb-3 flex items-center gap-3">
-
-            <span className="text-[9px] font-bold uppercase tracking-[0.3em] text-black/35">
-              Order confirmed
-            </span>
-
-            <span className="h-1 w-1 rounded-full bg-black/20" />
-
-            <span className="text-[9px] uppercase tracking-[0.18em] text-black/35">
-              {date(order.createdAt)}
-            </span>
-
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-
-            <h2 className="text-2xl font-semibold tracking-[-0.025em] sm:text-3xl">
-              {order.orderNumber ||
-                order._id}
-            </h2>
-
-            <button
-              type="button"
-              onClick={onCopy}
-              className="flex h-8 items-center gap-2 border border-black/10 px-3 text-[9px] font-bold uppercase tracking-[0.15em] transition hover:border-black"
-            >
-              <Copy className="h-3 w-3" />
-
-              {copied
-                ? "Copied"
-                : "Copy"}
-            </button>
-
-          </div>
-
+          <p className={LABEL}>Total</p>
+          <p className="ed-display mt-2 text-[clamp(20px,2vw,28px)]">{money(order.total ?? order.grandTotal)}</p>
         </div>
-
-        <div className="flex items-center gap-8">
-
-          <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-black/35">
-              Status
-            </p>
-
-            <p className="mt-1 text-sm font-bold">
-              {prettyStatus(
-                order.orderStatus
-              )}
-            </p>
-          </div>
-
-          <div className="h-9 w-px bg-black/10" />
-
-          <div>
-            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-black/35">
-              Total
-            </p>
-
-            <p className="mt-1 text-sm font-bold">
-              {money(order.total)}
-            </p>
-          </div>
-
-        </div>
-
-      </div>
-    </div>
+      </motion.div>
+    </header>
   );
 }
 
@@ -495,162 +483,67 @@ function OrderHeader({
 function Progress({
   order,
 }) {
-  const current =
-    getStatusStep(
-      order.orderStatus
+  const current = getStatusStep(order.orderStatus);
+
+  const cancelled = current === -1;
+
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+
+  const steps = STATUS_STEPS.map((step, index) => {
+    const historyItem = history.find(
+      (item) => getStatusStep(item.status) === index && !isAfterSalesStatus(item.status)
     );
 
-  const cancelled =
-    current === -1;
-
-  const history =
-    Array.isArray(
-      order.statusHistory
-    )
-      ? order.statusHistory
-      : [];
+    return {
+      key: step.key,
+      title: step.title,
+      icon: step.icon,
+      text: historyItem?.note || step.text,
+      meta: historyItem
+        ? dateTime(historyItem.updatedAt || historyItem.createdAt)
+        : index === current
+          ? "Current"
+          : "",
+    };
+  });
 
   return (
-    <div className="border-b border-black/10 bg-white px-6 py-8 sm:px-9 sm:py-10">
-
+    <motion.section {...reveal} className="ed-panel mt-8 p-6 sm:p-8 lg:p-10">
       <div className="mb-9 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-
         <div>
+          <p className="ed-eyebrow ed-muted">[ Delivery status ]</p>
 
-          <p className="text-[9px] font-bold uppercase tracking-[0.3em] text-black/35">
-            Delivery status
-          </p>
-
-          <h3 className="mt-2 text-xl font-semibold">
-            {cancelled
-              ? "Order cancelled"
-              : "Your order is on its way"}
+          <h3 className="ed-display mt-3 text-[clamp(26px,3.2vw,44px)]">
+            {cancelled ? "Order cancelled" : progressTitle(order.orderStatus)}
           </h3>
-
         </div>
 
-        {order.estimatedDelivery && (
+        {!cancelled && current < 4 && (
           <div className="sm:text-right">
+            <p className={LABEL}>Estimated delivery</p>
 
-            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-black/35">
-              Estimated delivery
+            <p className="ed-display mt-2 text-[clamp(18px,1.8vw,24px)]">
+              {order.estimatedDelivery ? date(order.estimatedDelivery) : "We'll update you"}
             </p>
-
-            <p className="mt-1 text-sm font-semibold">
-              {date(
-                order.estimatedDelivery
-              )}
-            </p>
-
           </div>
         )}
-
       </div>
 
       {cancelled ? (
-        <div className="flex items-start gap-4 border border-red-100 bg-red-50 p-5">
-
-          <X className="h-5 w-5 shrink-0 text-red-500" />
+        <div className={`flex items-start gap-4 p-5 ${ERROR_BOX}`}>
+          <X className="h-5 w-5 shrink-0 text-[#C42A1F]" />
 
           <div>
-
-            <p className="text-sm font-semibold text-red-700">
-              This order has been cancelled.
+            <p className="ed-mono text-[12px] font-bold text-[#C42A1F]">This order has been cancelled.</p>
+            <p className="ed-mono mt-1 text-[12px] leading-[1.7] text-[#C42A1F]/80">
+              Contact support if you need further assistance.
             </p>
-
-            <p className="mt-1 text-xs leading-5 text-red-500">
-              Contact support if you need
-              further assistance.
-            </p>
-
           </div>
-
         </div>
       ) : (
-        <div className="relative">
-
-          <div className="absolute left-5 right-5 top-5 hidden h-px bg-black/10 lg:block" />
-
-          <div className="grid gap-7 lg:grid-cols-5 lg:gap-3">
-
-            {STATUS_STEPS.map(
-              (
-                step,
-                index
-              ) => {
-                const completed =
-                  current >= index;
-
-                const active =
-                  current === index;
-
-                const Icon =
-                  step.icon;
-
-                const historyItem =
-                  history.find(
-                    (item) =>
-                      getStatusStep(
-                        item.status
-                      ) === index
-                  );
-
-                return (
-                  <div
-                    key={step.key}
-                    className="relative flex gap-4 lg:block"
-                  >
-
-                    <div
-                      className={`relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
-                        completed
-                          ? "border-black bg-black text-white"
-                          : "border-black/10 bg-white text-black/25"
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" />
-                    </div>
-
-                    <div className="lg:mt-4">
-
-                      <p
-                        className={`text-xs font-semibold ${
-                          completed
-                            ? "text-black"
-                            : "text-black/30"
-                        }`}
-                      >
-                        {step.title}
-                      </p>
-
-                      <p className="mt-1 max-w-[180px] text-[10px] leading-5 text-black/35">
-                        {historyItem?.note ||
-                          step.text}
-                      </p>
-
-                      {(historyItem ||
-                        active) && (
-                        <p className="mt-2 text-[9px] font-bold uppercase tracking-[0.1em] text-black/35">
-                          {historyItem
-                            ? dateTime(
-                                historyItem.updatedAt ||
-                                  historyItem.createdAt
-                              )
-                            : "Current"}
-                        </p>
-                      )}
-
-                    </div>
-
-                  </div>
-                );
-              }
-            )}
-
-          </div>
-        </div>
+        <Stepper steps={steps} current={current} />
       )}
-    </div>
+    </motion.section>
   );
 }
 
@@ -662,125 +555,71 @@ function Progress({
 function ShippingCard({
   order,
 }) {
-  const address =
-    order.shippingAddress ||
-    order.address ||
-    {};
+  const address = order.shippingAddress || order.address || {};
 
   return (
-    <div className="border border-black/10 bg-white">
-
-      <div className="border-b border-black/10 px-6 py-5 sm:px-7">
-
-        <div className="flex items-center gap-3">
-
+    <motion.div {...reveal} className="ed-panel-line overflow-hidden">
+      <div className="ed-hair flex items-center gap-3 border-b px-6 py-5 sm:px-8">
+        <span className="flex h-10 w-10 items-center justify-center bg-[var(--ed-sand)]">
           <MapPin className="h-4 w-4" />
-
-          <h3 className="text-sm font-semibold">
-            Delivery details
-          </h3>
-
-        </div>
-
+        </span>
+        <h3 className="ed-display text-[clamp(22px,2vw,28px)]">Delivery details</h3>
       </div>
 
-      <div className="grid gap-0 sm:grid-cols-2">
+      <div className="grid sm:grid-cols-2">
+        <div className="ed-hair p-6 sm:border-r sm:p-8">
+          <p className={LABEL}>Shipping address</p>
 
-        <div className="p-6 sm:border-r sm:border-black/10 sm:p-7">
-
-          <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-black/35">
-            Shipping address
-          </p>
-
-          <div className="mt-4 space-y-1 text-xs leading-6 text-black/55">
-
-            <p className="font-semibold text-black">
-              {address.name ||
-                `${address.firstName || ""} ${address.lastName || ""}`.trim() ||
-                "—"}
+          <div className="ed-mono mt-4 space-y-1 text-[12px] leading-[1.7] ed-muted">
+            <p className="font-bold text-[var(--ed-brown)]">
+              {address.name || `${address.firstName || ""} ${address.lastName || ""}`.trim() || "—"}
             </p>
+
+            <p>{address.address || address.line1 || "—"}</p>
+
+            {address.apartment && <p>{address.apartment}</p>}
 
             <p>
-              {address.address ||
-                address.line1 ||
-                "—"}
+              {[address.city, address.state, address.zip || address.postalCode].filter(Boolean).join(", ") || "—"}
             </p>
 
-            {address.apartment && (
-              <p>
-                {address.apartment}
-              </p>
-            )}
-
-            <p>
-              {[
-                address.city,
-                address.state,
-                address.zip ||
-                  address.postalCode,
-              ]
-                .filter(Boolean)
-                .join(", ") ||
-                "—"}
-            </p>
-
-            {address.phone && (
-              <p className="pt-2">
-                {address.phone}
-              </p>
-            )}
-
+            {address.phone && <p className="pt-2 font-bold text-[var(--ed-brown)]">{address.phone}</p>}
           </div>
-
         </div>
 
-        <div className="p-6 sm:p-7">
-
-          <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-black/35">
-            Shipping method
-          </p>
+        <div className="ed-hair border-t p-6 sm:border-t-0 sm:p-8">
+          <p className={LABEL}>Shipping method</p>
 
           <div className="mt-4 flex items-start gap-3">
-
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center bg-black">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-[var(--ed-orange)]">
               <Truck className="h-4 w-4 text-white" />
-            </div>
+            </span>
 
             <div>
+              <p className="ed-mono text-[12px] font-bold">{order.shippingMethod || "Standard delivery"}</p>
 
-              <p className="text-xs font-semibold">
-                {order.shippingMethod ||
-                  "Standard delivery"}
-              </p>
-
-              <p className="mt-1 text-[10px] leading-5 text-black/35">
+              <p className="ed-mono ed-muted mt-1 text-[12px] leading-[1.7]">
                 {order.trackingId
                   ? `Tracking ID: ${order.trackingId}`
                   : "Tracking information will appear once your order ships."}
               </p>
-
             </div>
-
           </div>
 
           {order.trackingId && (
             <a
-              href={`https://www.google.com/search?q=${encodeURIComponent(
-                order.trackingId
-              )}`}
+              href={`https://www.google.com/search?q=${encodeURIComponent(order.trackingId)}`}
               target="_blank"
-              rel="noreferrer"
-              className="mt-5 flex h-10 items-center justify-center gap-2 border border-black text-[9px] font-bold uppercase tracking-[0.18em] transition hover:bg-black hover:text-white"
+              rel="noopener noreferrer"
+              className="ed-btn-line mt-5 h-12 w-full"
             >
               Track package
-              <ArrowUpRight className="h-3 w-3" />
+              <ArrowUpRight className="h-4 w-4" />
             </a>
           )}
-
         </div>
-
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -792,131 +631,81 @@ function ShippingCard({
 function OrderItem({
   item,
 }) {
-  const productId =
-    item.productId ||
-    item.publicId;
+  const productId = item.productId || item.publicId;
 
   const image =
     item.mainImage ||
     item.image ||
     item.images?.[0] ||
-    item.bundleProducts?.[0]
-      ?.mainImage ||
+    item.bundleProducts?.[0]?.mainImage ||
     "/placeholder.svg";
 
   return (
-    <div className="flex gap-4 border-b border-black/8 py-5 last:border-0">
-
+    <div className="ed-hair group flex gap-4 border-b py-5 last:border-0 sm:gap-5">
       <Link
-        to={
-          productId
-            ? `/product/${productId}`
-            : "#"
-        }
-        className="h-28 w-22 shrink-0 overflow-hidden bg-[#f5f5f5]"
+        to={productId ? `/product/${productId}` : "#"}
+        className="ed-cut-tr h-32 w-24 shrink-0 overflow-hidden bg-[var(--ed-tan)] sm:h-36 sm:w-28"
       >
         <img
           src={image}
           alt={item.title || "Product"}
-          className="h-full w-full object-cover"
+          className="ed-tint h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
         />
       </Link>
 
       <div className="min-w-0 flex-1">
-
-        <div className="flex items-start justify-between gap-4">
-
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="min-w-0">
-
             <Link
-              to={
-                productId
-                  ? `/product/${productId}`
-                  : "#"
-              }
-              className="text-sm font-semibold leading-5 hover:underline"
+              to={productId ? `/product/${productId}` : "#"}
+              className="ed-display text-[clamp(18px,1.6vw,22px)] leading-[1.05] hover:text-[var(--ed-orange)]"
             >
-              {item.title ||
-                "Product"}
+              {item.title || "Product"}
             </Link>
 
-            {item.variant && (
-              <p className="mt-1 text-xs text-black/40">
-                {item.variant}
-              </p>
-            )}
-
-            <p className="mt-3 text-[9px] font-bold uppercase tracking-[0.16em] text-black/35">
-              Quantity{" "}
-              {item.quantity || 1}
-            </p>
-
+            <div className="mt-3 flex flex-wrap gap-2">
+              {item.variant && (
+                <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">
+                  {item.variant}
+                </span>
+              )}
+              <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">
+                Qty {item.quantity || 1}
+              </span>
+            </div>
           </div>
 
-          <p className="shrink-0 text-sm font-bold">
-            {money(
-              item.total ??
-                Number(item.price || 0) *
-                  Number(
-                    item.quantity || 1
-                  )
-            )}
+          <p className="ed-display shrink-0 text-[clamp(20px,1.8vw,26px)]">
+            {money(item.total ?? Number(item.price || 0) * Number(item.quantity || 1))}
           </p>
-
         </div>
 
-        {Array.isArray(
-          item.bundleProducts
-        ) &&
-          item.bundleProducts.length >
-            0 && (
-            <div className="mt-4 border-l border-black/10 pl-3">
+        {Array.isArray(item.bundleProducts) && item.bundleProducts.length > 0 && (
+          <div className="mt-4 bg-[var(--ed-sand)] p-3.5">
+            <p className={`${LABEL} mb-3`}>Bundle contents</p>
 
-              <p className="mb-2 text-[9px] font-bold uppercase tracking-[0.16em] text-black/35">
-                Bundle contents
-              </p>
+            <div className="space-y-2.5">
+              {item.bundleProducts.map((product, index) => (
+                <div
+                  key={product._id || product.productId || index}
+                  className="ed-mono flex items-center gap-3 text-[11px] leading-[1.6]"
+                >
+                  {product.mainImage && (
+                    <span className="h-10 w-8 shrink-0 bg-[var(--ed-tan)]">
+                      <img src={product.mainImage} alt="" className="ed-tint h-full w-full object-cover" />
+                    </span>
+                  )}
 
-              <div className="space-y-2">
-
-                {item.bundleProducts.map(
-                  (
-                    product,
-                    index
-                  ) => (
-                    <div
-                      key={
-                        product._id ||
-                        product.productId ||
-                        index
-                      }
-                      className="flex items-center gap-2 text-[10px] text-black/50"
-                    >
-
-                      {product.mainImage && (
-                        <img
-                          src={
-                            product.mainImage
-                          }
-                          alt=""
-                          className="h-8 w-7 object-cover"
-                        />
-                      )}
-
-                      <span>
-                        {product.title}
-                        {" × "}
-                        {product.quantity ||
-                          1}
-                      </span>
-
-                    </div>
-                  )
-                )}
-
-              </div>
+                  <span className="min-w-0 flex-1">
+                    {product.title}
+                    {" × "}
+                    {product.quantity || 1}
+                  </span>
+                </div>
+              ))}
             </div>
-          )}
-
+          </div>
+        )}
       </div>
     </div>
   );
@@ -930,235 +719,158 @@ function OrderItem({
 function ItemsCard({
   order,
 }) {
-  const items =
-    Array.isArray(order.items)
-      ? order.items
-      : [];
+  const items = Array.isArray(order.items) ? order.items : [];
 
   return (
-    <div className="border border-black/10 bg-white">
-
-      <div className="flex items-center justify-between border-b border-black/10 px-6 py-5 sm:px-7">
-
+    <motion.div {...reveal} className="ed-panel-line overflow-hidden">
+      <div className="ed-hair flex items-end justify-between border-b px-6 py-6 sm:px-8">
         <div>
-
-          <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-black/35">
-            Your purchase
-          </p>
-
-          <h3 className="mt-1 text-lg font-semibold">
-            Items
-          </h3>
-
+          <p className="ed-eyebrow ed-muted">[ Your purchase ]</p>
+          <h3 className="ed-display mt-2 text-[clamp(26px,2.6vw,36px)]">Items</h3>
         </div>
 
-        <span className="text-[10px] uppercase tracking-[0.15em] text-black/35">
-          {items.length}{" "}
-          {items.length === 1
-            ? "item"
-            : "items"}
+        <span className="ed-display flex h-9 min-w-9 items-center justify-center rounded-full bg-[var(--ed-orange)] px-3 text-[16px] text-white">
+          {items.length}
         </span>
-
       </div>
 
-      <div className="px-6 sm:px-7">
-
+      <div className="px-6 sm:px-8">
         {items.length ? (
-          items.map(
-            (item, index) => (
-              <OrderItem
-                key={
-                  item._id ||
-                  item.productId ||
-                  index
-                }
-                item={item}
-              />
-            )
-          )
+          items.map((item, index) => <OrderItem key={item._id || item.productId || index} item={item} />)
         ) : (
-          <div className="py-10 text-center text-xs text-black/35">
-            No item details available.
-          </div>
+          <div className="ed-mono ed-muted py-10 text-center text-[12px]">No item details available.</div>
         )}
-
       </div>
 
-      <div className="border-t border-black/10 bg-[#fafafa] px-6 py-6 sm:px-7">
-
-        <div className="space-y-3">
-
-          <div className="flex justify-between text-xs">
-
-            <span className="text-black/40">
-              Subtotal
-            </span>
-
-            <span>
-              {money(
-                order.subtotal
-              )}
-            </span>
-
+      <div className="ed-hair border-t bg-[var(--ed-sand)] px-6 py-6 sm:px-8">
+        <div className="ed-mono space-y-3 text-[12px]">
+          <div className="flex justify-between">
+            <span className="ed-muted">Subtotal</span>
+            <span className="font-bold">{money(order.subtotal)}</span>
           </div>
 
-          <div className="flex justify-between text-xs">
-
-            <span className="text-black/40">
-              Shipping
-            </span>
-
-            <span>
-              {money(
-                order.shippingFee ||
-                  order.shipping ||
-                  0
-              )}
-            </span>
-
+          <div className="flex justify-between">
+            <span className="ed-muted">Shipping</span>
+            <span className="font-bold">{money(order.shippingFee || order.shipping || 0)}</span>
           </div>
 
-          {order.discount > 0 && (
-            <div className="flex justify-between text-xs">
-
-              <span className="text-black/40">
-                Discount
-              </span>
-
-              <span>
-                -
-                {money(
-                  order.discount
-                )}
-              </span>
-
+          {Number(order.discountAmount ?? order.discount) > 0 && (
+            <div className="flex justify-between">
+              <span className="ed-muted">Discount</span>
+              <span className="font-bold text-[var(--ed-orange)]">-{money(order.discountAmount ?? order.discount)}</span>
             </div>
           )}
 
-          <div className="flex justify-between border-t border-black/10 pt-4">
-
-            <span className="font-semibold">
-              Total
-            </span>
-
-            <span className="text-lg font-bold">
-              {money(
-                order.total
-              )}
-            </span>
-
+          <div className="ed-hair flex items-end justify-between border-t pt-4">
+            <span className="font-bold uppercase">Total</span>
+            <span className="ed-display text-[clamp(28px,2.8vw,38px)]">{money(order.total ?? order.grandTotal)}</span>
           </div>
-
         </div>
-
       </div>
-    </div>
+    </motion.div>
   );
 }
 
 
 /* =========================================================
-   ACTIONS
+   SIDE CARD (stays in view while you read the items)
 ========================================================= */
 
-function ActionsCard({
+const ASIDE_BTN =
+  "ed-mono flex h-14 w-full items-center justify-between border border-[color-mix(in_srgb,var(--ed-cream)_35%,transparent)] px-6 text-[12px] font-bold uppercase tracking-[0.02em] transition hover:border-[var(--ed-cream)] hover:bg-[var(--ed-cream)] hover:text-[var(--ed-brown)]";
+
+function TrackAside({
   order,
+  status,
   onEmail,
   emailSent,
   loading,
 }) {
   return (
-    <div className="border border-black/10 bg-white">
-
-      <div className="border-b border-black/10 px-6 py-5 sm:px-7">
-
-        <h3 className="text-sm font-semibold">
-          Order options
-        </h3>
-
+    <motion.div
+      {...rise(3)}
+      className="ed-cut-p-tr overflow-hidden bg-[var(--ed-brown)] p-7 text-[var(--ed-cream)] md:p-8 lg:sticky lg:top-[112px] lg:max-h-[calc(100svh-132px)] lg:overflow-y-auto lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="ed-eyebrow text-[var(--ed-orange)]">[ Current status ]</p>
+          <p className="ed-display mt-3 text-[clamp(30px,3vw,42px)]">{status}</p>
+        </div>
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-orange)] text-white">
+          <Truck className="h-5 w-5" />
+        </span>
       </div>
 
-      <div className="space-y-2 p-6 sm:p-7">
+      {order.trackingId && (
+        <div className="mt-6 bg-[color-mix(in_srgb,var(--ed-cream)_10%,transparent)] px-5 py-4">
+          <p className="ed-eyebrow text-[color-mix(in_srgb,var(--ed-cream)_65%,transparent)]">Tracking number</p>
+          <p className="ed-mono mt-1 break-all text-[13px] font-bold">{order.trackingId}</p>
+        </div>
+      )}
 
+      <div className="mt-6 space-y-3">
         <button
           type="button"
           onClick={onEmail}
           disabled={loading}
-          className="flex h-12 w-full items-center justify-between border border-black/10 px-4 transition hover:border-black disabled:opacity-50"
+          className="ed-mono flex h-14 w-full items-center justify-between bg-[var(--ed-orange)] px-6 text-[12px] font-bold uppercase tracking-[0.02em] text-white transition hover:bg-[var(--ed-cream)] hover:text-[var(--ed-brown)] disabled:opacity-50"
         >
-          <span className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-[0.15em]">
-
+          <span className="flex items-center gap-3">
             <Mail className="h-4 w-4" />
-
-            {emailSent
-              ? "Tracking email sent"
-              : "Email me tracking"}
-
+            {emailSent ? "Tracking email sent" : "Email me tracking"}
           </span>
-
-          <ChevronRight className="h-3.5 w-3.5" />
-
+          <ChevronRight className="h-4 w-4" />
         </button>
 
-        <button
-          type="button"
-          onClick={() =>
-            window.print()
-          }
-          className="flex h-12 w-full items-center justify-between border border-black/10 px-4 transition hover:border-black"
-        >
-          <span className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-[0.15em]">
-
+        <button type="button" onClick={() => window.print()} className={ASIDE_BTN}>
+          <span className="flex items-center gap-3">
             <Package className="h-4 w-4" />
-
             Print order
-
           </span>
-
-          <ChevronRight className="h-3.5 w-3.5" />
-
+          <ChevronRight className="h-4 w-4" />
         </button>
 
-        <Link
-          to="/"
-          className="flex h-12 w-full items-center justify-between bg-black px-4 text-[9px] font-bold uppercase tracking-[0.15em] text-white transition hover:bg-black/80"
-        >
+        <Link to="/" className={ASIDE_BTN}>
           <span className="flex items-center gap-3">
             <ArrowLeft className="h-4 w-4" />
             Continue shopping
           </span>
-
-          <ArrowUpRight className="h-3.5 w-3.5" />
+          <ArrowUpRight className="h-4 w-4" />
         </Link>
-
       </div>
 
       {emailSent && (
-        <div className="border-t border-black/10 px-6 py-4 sm:px-7">
-
-          <p className="text-[10px] leading-5 text-black/40">
-            Tracking information has been
-            sent to{" "}
-            <span className="font-semibold text-black">
-              {order.email}
-            </span>
-            .
-          </p>
-
-        </div>
+        <p className="ed-mono mt-5 text-[11px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_70%,transparent)]">
+          Tracking information has been sent to <span className="font-bold text-[var(--ed-cream)]">{order.email}</span>.
+        </p>
       )}
 
-    </div>
+      <div className="mt-7 border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-6">
+        <p className="ed-eyebrow text-[var(--ed-orange)]">[ ENDPOINT care ]</p>
+        <p className="ed-mono mt-3 text-[12px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_75%,transparent)]">
+          If your order hasn't moved as expected, our support team can help with delivery updates.
+        </p>
+        <Link
+          to="/contact"
+          className="ed-mono group mt-4 inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.02em]"
+        >
+          <span className="border-b-2 border-[var(--ed-orange)] pb-0.5">Contact support</span>
+          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+        </Link>
+      </div>
+    </motion.div>
   );
 }
 
 
-/* =========================================================
-   MAIN
-========================================================= */
 
 export default function TrackOrder() {
   const [searchParams] = useSearchParams();
+
+  // Signed-in users can track their own orders by order number alone
+  // (GET /orders/track uses the Bearer token); guests also need the email.
+  const { user, loading: authLoading } = useAuth();
+  const signedIn = Boolean(user);
 
   const [email, setEmail] =
     useState("");
@@ -1235,8 +947,9 @@ useEffect(() => {
 
   if (urlEmail) setEmail(urlEmail);
 
-  // Order number AND email are both needed to look an order up.
-  if (!urlEmail) return;
+  // Guests need order number AND email; signed-in users only the number.
+  if (authLoading) return;
+  if (!urlEmail && !signedIn) return;
 
   const fetchOrderFromUrl = async () => {
     setLoading(true);
@@ -1245,7 +958,7 @@ useEffect(() => {
     try {
       const params = new URLSearchParams();
       params.set("orderNumber", urlOrderNumber);
-      params.set("email", urlEmail);
+      if (urlEmail) params.set("email", urlEmail);
 
       const response = await api.get(
         `/orders/track?${params.toString()}`
@@ -1275,7 +988,7 @@ useEffect(() => {
         localStorage.setItem(
           "track_order_last",
           JSON.stringify({
-            email: found.email || urlEmail,
+            email: found.email || urlEmail || "",
             orderNumber: urlOrderNumber,
           })
         );
@@ -1293,7 +1006,8 @@ useEffect(() => {
   };
 
   fetchOrderFromUrl();
-}, [searchParams]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [searchParams, authLoading, signedIn]);
 
 
   /* =======================================================
@@ -1317,7 +1031,16 @@ useEffect(() => {
         .trim()
         .toUpperCase();
 
-    if (!cleanEmail || !cleanOrder) {
+    if (!cleanOrder) {
+      setError(
+        signedIn
+          ? "Enter your order number."
+          : "Enter both your email and order number."
+      );
+      return;
+    }
+
+    if (!cleanEmail && !signedIn) {
       setError(
         "Enter both your email and order number."
       );
@@ -1325,6 +1048,7 @@ useEffect(() => {
     }
 
     if (
+      cleanEmail &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
         cleanEmail
       )
@@ -1480,73 +1204,72 @@ useEffect(() => {
   ======================================================= */
 
   return (
-    <main className="min-h-screen bg-[#f8f8f8] text-black">
+    <main className="min-h-screen bg-[var(--ed-cream)] text-[var(--ed-brown)]">
 
       {/* ===================================================
-         HERO
+         HERO / BACK
       =================================================== */}
 
-      <section className="border-b border-black/10 bg-white">
+      {!order ? (
+        <section className="mx-auto max-w-[1500px] px-5 pt-8 md:px-10 md:pt-12">
+          <div className="ed-hair flex flex-col justify-between gap-8 border-b pb-10 md:flex-row md:items-end">
+            <div className="min-w-0 md:flex-1">
+              <Link
+                to="/"
+                className="ed-mono ed-muted mb-6 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.04em] transition hover:text-[var(--ed-orange)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to shop
+              </Link>
 
-        <div className="mx-auto max-w-[1400px] px-5 pb-12 pt-8 sm:px-8 sm:pt-10 lg:px-12">
+              <Rise>
+                <p className="ed-eyebrow ed-muted mb-4">[ Order services ]</p>
+              </Rise>
 
-          <Link
-            to="/"
-            className="mb-14 inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[0.2em] text-black/45 transition hover:text-black"
+              <SplitHeading
+                as="h1"
+                lines={["Track", "your order."]}
+                className="ed-display text-[clamp(48px,8vw,128px)] leading-[0.9] text-[var(--ed-brown)]"
+              />
+            </div>
+
+            <motion.p
+              {...rise(4)}
+              className="ed-mono ed-muted max-w-sm text-[13px] leading-[1.7] md:pb-2"
+            >
+              Follow your order from our warehouse to your doorstep. Enter your details below to see the latest update.
+            </motion.p>
+          </div>
+        </section>
+      ) : (
+        <section className="mx-auto max-w-[1500px] px-5 pt-8 md:px-10 md:pt-12">
+          <button
+            type="button"
+            onClick={() => {
+              setOrder(null);
+              setError("");
+            }}
+            className="ed-mono ed-muted inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.04em] transition hover:text-[var(--ed-orange)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to shop
-          </Link>
-
-          <div className="flex flex-col justify-between gap-8 md:flex-row md:items-end">
-
-            <div>
-
-              <p className="mb-4 text-[9px] font-bold uppercase tracking-[0.4em] text-black/35">
-                Order services
-              </p>
-
-              <h1 className="text-5xl font-semibold tracking-[-0.055em] sm:text-6xl lg:text-[72px] lg:leading-[0.92]">
-                Track
-                <br />
-                your order.
-              </h1>
-
-            </div>
-
-            <div className="max-w-sm md:pb-1">
-
-              <p className="text-sm leading-6 text-black/45">
-                Follow your order from our
-                warehouse to your doorstep.
-                Enter your details below to
-                see the latest update.
-              </p>
-
-            </div>
-
-          </div>
-
-        </div>
-
-      </section>
+            Track another order
+          </button>
+        </section>
+      )}
 
       {/* ===================================================
          LOOKUP
       =================================================== */}
 
       {!order && (
-        <section className="mx-auto max-w-[1400px] px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_370px]">
-
+        <section className="mx-auto max-w-[1500px] px-5 pb-24 pt-10 md:px-10 lg:pt-14">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
             <SearchCard
+              signedIn={signedIn}
               email={email}
               setEmail={setEmail}
               orderNumber={orderNumber}
-              setOrderNumber={
-                setOrderNumber
-              }
+              setOrderNumber={setOrderNumber}
               remember={remember}
               setRemember={setRemember}
               loading={loading}
@@ -1555,30 +1278,19 @@ useEffect(() => {
             />
 
             <HelpCard />
-
           </div>
 
-          <div className="mt-8 flex items-start gap-4 border-t border-black/10 pt-7">
-
-            <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-black/25" />
+          <Rise className="ed-hair mt-10 flex items-start gap-4 border-t pt-7">
+            <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--ed-orange)]" />
 
             <div>
+              <p className="ed-mono text-[12px] font-bold uppercase">Can't find your order number?</p>
 
-              <p className="text-xs font-semibold">
-                Can't find your order number?
+              <p className="ed-mono ed-muted mt-2 max-w-xl text-[12px] leading-[1.7]">
+                Check your confirmation email. Your order number is normally included near the top of the message.
               </p>
-
-              <p className="mt-1 max-w-xl text-xs leading-6 text-black/35">
-                Check your confirmation email.
-                Your order number is normally
-                included near the top of the
-                message.
-              </p>
-
             </div>
-
-          </div>
-
+          </Rise>
         </section>
       )}
 
@@ -1587,159 +1299,40 @@ useEffect(() => {
       =================================================== */}
 
       {order && (
-        <section className="mx-auto max-w-[1400px] px-5 py-8 sm:px-8 lg:px-12 lg:py-12">
+        <section className="mx-auto max-w-[1500px] px-5 pb-24 pt-8 md:px-10">
+          <OrderHeader order={order} copied={copied} onCopy={copyOrder} />
 
-          {/* BACK */}
+          <Progress order={order} />
 
-          <button
-            type="button"
-            onClick={() => {
-              setOrder(null);
-              setError("");
-            }}
-            className="mb-7 inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[0.2em] text-black/40 hover:text-black"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Track another order
-          </button>
+          <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-12">
+            <div className="min-w-0 space-y-8">
+              <ItemsCard order={order} />
 
-          {/* ORDER HEADER */}
-
-          <OrderHeader
-            order={order}
-            copied={copied}
-            onCopy={copyOrder}
-          />
-
-          {/* CURRENT STATUS STRIP */}
-
-          <div className="border-x border-b border-black/10 bg-black px-6 py-5 text-white sm:px-9">
-
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-
-              <div className="flex items-center gap-4">
-
-                <div className="flex h-10 w-10 items-center justify-center bg-white text-black">
-                  <Truck className="h-4 w-4" />
-                </div>
-
-                <div>
-
-                  <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">
-                    Current status
-                  </p>
-
-                  <p className="mt-1 text-sm font-semibold">
-                    {status}
-                  </p>
-
-                </div>
-
-              </div>
-
-              {order.trackingId && (
-                <div className="text-left sm:text-right">
-
-                  <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-white/40">
-                    Tracking number
-                  </p>
-
-                  <p className="mt-1 text-xs font-semibold">
-                    {order.trackingId}
-                  </p>
-
-                </div>
-              )}
-
+              <ShippingCard order={order} />
             </div>
 
-          </div>
-
-          {/* PROGRESS */}
-
-          <Progress
-            order={order}
-          />
-
-          {/* CONTENT */}
-
-          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-
-            <div className="space-y-5">
-
-              <ItemsCard
+            <aside className="lg:self-stretch">
+              <TrackAside
                 order={order}
-              />
-
-              <ShippingCard
-                order={order}
-              />
-
-            </div>
-
-            <div className="space-y-5">
-
-              <ActionsCard
-                order={order}
-                onEmail={
-                  sendTrackingEmail
-                }
-                emailSent={
-                  emailSent
-                }
+                status={status}
+                onEmail={sendTrackingEmail}
+                emailSent={emailSent}
                 loading={loading}
               />
-
-              <div className="border border-black/10 bg-black p-7 text-white">
-
-                <ShieldCheck className="mb-6 h-5 w-5" />
-
-                <p className="text-[9px] font-bold uppercase tracking-[0.25em] text-white/35">
-                  GARIBB care
-                </p>
-
-                <h3 className="mt-2 text-lg font-semibold">
-                  We're here if you need us.
-                </h3>
-
-                <p className="mt-3 text-xs leading-6 text-white/45">
-                  If your order hasn't moved as
-                  expected, our support team can
-                  help with delivery updates.
-                </p>
-
-                <Link
-                  to="/contact"
-                  className="mt-6 flex items-center justify-between border-t border-white/10 pt-5 text-[9px] font-bold uppercase tracking-[0.18em]"
-                >
-                  Contact support
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-
-              </div>
-
-            </div>
-
+            </aside>
           </div>
 
-          {/* FOOTER NOTE */}
-
-          <div className="mt-8 flex flex-col justify-between gap-3 border-t border-black/10 pt-6 sm:flex-row sm:items-center">
-
-            <p className="text-[9px] uppercase tracking-[0.2em] text-black/30">
-              Thank you for shopping with GARIBB
-            </p>
+          <div className="ed-hair mt-12 flex flex-col justify-between gap-3 border-t pt-6 sm:flex-row sm:items-center">
+            <p className="ed-eyebrow ed-muted">[ Thank you for shopping with ENDPOINT ]</p>
 
             <Link
               to="/"
-              className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[0.18em]"
+              className="ed-mono group inline-flex items-center gap-3 text-[12px] font-bold uppercase tracking-[0.02em]"
             >
               Continue shopping
-              <ArrowUpRight className="h-3 w-3" />
+              <Arrow className="h-9 w-9" />
             </Link>
-
           </div>
-
         </section>
       )}
 

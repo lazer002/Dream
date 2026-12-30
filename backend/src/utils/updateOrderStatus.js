@@ -113,7 +113,10 @@ console.log("FINAL CHECK:", {
 let emailResult = null;
 
 try {
-  const tmpl = getEmailTemplate(normalized, { order: updated, actor, reason });
+  // Templates need the whole order (items, totals, address), not the slim
+  // `updated` object used for notifications.
+  const fullOrder = await Order.findById(orderId).lean();
+  const tmpl = getEmailTemplate({ status: normalized, order: fullOrder, actor, reason });
   const sendPromise = sendEmail({
     to: updated.email,
     subject: tmpl.subject,
@@ -140,8 +143,10 @@ try {
 
 
 try {
-  console.log(updated)
-  const tmpl = getEmailTemplate(normalized, { order: updated });
+  const tmpl = getEmailTemplate({
+    status: normalized,
+    order: await Order.findById(orderId).lean(),
+  });
   if (!statusUnchanged) {
     await createNotification({
       type: "order",

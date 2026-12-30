@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronRight, Plus, Search, ShoppingBag, Sparkles, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, ChevronRight, Plus, Search, ShoppingBag, X } from "lucide-react";
 
 import { useCart } from "@/state/CartContext";
 import { useGetCategoriesQuery, useGetProductsQuery } from "@/store/api";
+import { SplitHeading } from "@/components/home/Reveal";
+import { Rise } from "@/components/home/editorial/shared";
 
 // A custom bundle is exactly two pieces with 10% off (same rule as checkout).
 const BUNDLE_SIZE = 2;
@@ -31,23 +34,30 @@ const sizesInStock = (product) =>
 
 const productImage = (product) => product?.images?.[0] || "/images/placeholder.png";
 
+const EASE = [0.16, 1, 0.3, 1];
+
+/* =========================================================
+   SLOT (one of the two pieces in the bundle)
+
 /* =========================================================
    SLOT (one of the two pieces in the bundle)
 ========================================================= */
 
-function Slot({ index, product, size, onRemove, compact = false }) {
+const SLOT_CUT = ["ed-cut-bl", "ed-cut-br"];
+
+function Slot({ index, product, size, onRemove, compact = false, dark = false, short = false }) {
   if (!product) {
     return (
       <div
-        className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-neutral-300 bg-neutral-50 text-center ${
-          compact ? "h-14 w-12" : "aspect-[3/4] w-full"
-        }`}
+        className={`flex flex-col items-center justify-center border border-dashed text-center ${SLOT_CUT[index] || ""} ${
+          dark
+            ? "border-[color-mix(in_srgb,var(--ed-cream)_35%,transparent)] bg-[color-mix(in_srgb,var(--ed-cream)_8%,transparent)]"
+            : "border-[var(--ed-brown)] bg-[var(--ed-sand)]"
+        } ${compact ? "h-14 w-12" : `${short ? "aspect-[4/5]" : "aspect-[3/4]"} w-full`}`}
       >
-        <Plus className={compact ? "h-4 w-4 text-neutral-400" : "h-6 w-6 text-neutral-400"} />
+        <Plus className={`${compact ? "h-4 w-4" : "h-6 w-6"} ${dark ? "opacity-60" : "ed-muted"}`} />
         {!compact && (
-          <span className="mt-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-400">
-            Piece {index + 1}
-          </span>
+          <span className="ed-eyebrow mt-2 text-[10px] opacity-70">Piece {index + 1}</span>
         )}
       </div>
     );
@@ -55,36 +65,74 @@ function Slot({ index, product, size, onRemove, compact = false }) {
 
   if (compact) {
     return (
-      <img
-        src={productImage(product)}
-        alt=""
-        className="h-14 w-12 rounded-xl border-2 border-white object-cover"
-      />
+      <div className={`h-14 w-12 border-2 border-[var(--ed-cream)] bg-[var(--ed-tan)] ${SLOT_CUT[index] || ""}`}>
+        <img src={productImage(product)} alt="" className="ed-tint h-full w-full object-cover" />
+      </div>
     );
   }
 
   return (
-    <div className="relative">
-      <div className="aspect-[3/4] w-full overflow-hidden rounded-2xl bg-neutral-100">
-        <img src={productImage(product)} alt={product.title} className="h-full w-full object-cover" />
+    <motion.div
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.5, ease: EASE }}
+      className="relative"
+    >
+      <div
+        className={`${short ? "aspect-[4/5]" : "aspect-[3/4]"} w-full overflow-hidden bg-[var(--ed-tan)] ${SLOT_CUT[index] || ""}`}
+      >
+        <img src={productImage(product)} alt={product.title} className="ed-tint h-full w-full object-cover" />
       </div>
 
       <button
         type="button"
         onClick={() => onRemove(product._id)}
         aria-label={`Remove ${product.title}`}
-        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-black shadow transition hover:bg-black hover:text-white"
+        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center bg-[var(--ed-orange)] text-white transition hover:bg-[var(--ed-cream)] hover:text-[var(--ed-brown)]"
       >
         <X className="h-4 w-4" />
       </button>
 
-      <div className="mt-2 min-w-0">
-        <p className="truncate text-sm font-semibold">{product.title}</p>
-        <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-          <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-semibold">Size {size}</span>
-          <span className="font-bold">{inr(product.price)}</span>
+      <div className="mt-2.5 min-w-0">
+        <p className={`ed-display truncate text-[15px] ${dark ? "text-[var(--ed-cream)]" : ""}`}>{product.title}</p>
+        <div className="ed-mono mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+          <span
+            className={`px-2 py-1 font-bold uppercase ${
+              dark ? "bg-[color-mix(in_srgb,var(--ed-cream)_14%,transparent)] text-[var(--ed-cream)]" : "bg-[var(--ed-sand)]"
+            }`}
+          >
+            Size {size}
+          </span>
+          <span className={`font-bold ${dark ? "text-[var(--ed-cream)]" : ""}`}>{inr(product.price)}</span>
         </div>
       </div>
+    </motion.div>
+  );
+}
+
+/** The two slots side by side with a "+" joining them. */
+function SlotPair({ slots, sizes, onRemove, short = false, className = "" }) {
+  return (
+    <div className={`relative grid grid-cols-2 gap-3 ${className}`}>
+      {slots.map((product, i) => (
+        <Slot
+          key={i}
+          dark
+          short={short}
+          index={i}
+          product={product}
+          size={product ? sizes[String(product._id)] : null}
+          onRemove={onRemove}
+        />
+      ))}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute left-1/2 z-10 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--ed-orange)] text-white ${
+          short ? "top-[38%]" : "top-[42%]"
+        }`}
+      >
+        <Plus className="h-4 w-4" />
+      </span>
     </div>
   );
 }
@@ -95,18 +143,18 @@ function Slot({ index, product, size, onRemove, compact = false }) {
 
 function PriceSummary({ subtotal, discount, total }) {
   return (
-    <div className="space-y-2 text-sm">
-      <div className="flex justify-between text-neutral-500">
-        <span>Subtotal</span>
-        <span className="font-medium text-black">{inr(subtotal)}</span>
+    <div className="ed-mono space-y-3 text-[12px]">
+      <div className="flex justify-between">
+        <span className="opacity-70">Subtotal</span>
+        <span className="font-bold">{inr(subtotal)}</span>
       </div>
       <div className="flex justify-between">
-        <span className="text-neutral-500">Bundle saving (10%)</span>
-        <span className="font-semibold text-green-600">-{inr(discount)}</span>
+        <span className="opacity-70">Bundle saving (10%)</span>
+        <span className="font-bold text-[var(--ed-orange)]">-{inr(discount)}</span>
       </div>
-      <div className="flex items-end justify-between border-t border-neutral-200 pt-3">
-        <span className="font-semibold">Total</span>
-        <span className="text-2xl font-black tracking-tight">{inr(total)}</span>
+      <div className="flex items-end justify-between border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-4">
+        <span className="ed-eyebrow opacity-70">Total</span>
+        <span className="ed-display text-[40px] leading-none">{inr(total)}</span>
       </div>
     </div>
   );
@@ -116,70 +164,70 @@ function PriceSummary({ subtotal, discount, total }) {
    PRODUCT CARD
 ========================================================= */
 
-function PieceCard({ product, selected, chosenSize, bundleFull, onSize, onToggle, onOpen }) {
+function PieceCard({ product, index, selected, chosenSize, bundleFull, onSize, onToggle, onOpen }) {
   const sizes = sizesInStock(product);
   const soldOut = sizes.length === 0;
   const hasOldPrice = Number(product.oldPrice) > Number(product.price);
+  const off = hasOldPrice
+    ? Math.round(((Number(product.oldPrice) - Number(product.price)) / Number(product.oldPrice)) * 100)
+    : 0;
   const canAdd = !soldOut && !bundleFull && Boolean(chosenSize);
 
   return (
-    <article
-      className={`group flex flex-col overflow-hidden rounded-2xl border bg-white transition-all duration-300 ${
-        selected
-          ? "border-black ring-1 ring-black"
-          : "border-neutral-200 hover:border-neutral-300 hover:shadow-lg"
-      }`}
+    <motion.article
+      initial={{ opacity: 0, y: 36 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "0px 0px -6% 0px" }}
+      transition={{ duration: 0.7, ease: EASE, delay: (index % 3) * 0.08 }}
+      className="group flex flex-col"
     >
       <button
         type="button"
         onClick={onOpen}
-        className="relative block aspect-[3/4] w-full overflow-hidden bg-neutral-100"
+        className="ed-cut-tr relative block aspect-[3/4] w-full overflow-hidden bg-[var(--ed-tan)]"
         aria-label={`View ${product.title}`}
       >
         <img
           src={productImage(product)}
           alt={product.title}
           loading="lazy"
-          className={`h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.04] ${
-            soldOut ? "grayscale" : ""
+          className={`ed-tint h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105 ${
+            soldOut ? "opacity-60" : ""
           }`}
         />
 
         {selected && (
-          <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white sm:left-3 sm:top-3">
+          <span className="ed-mono absolute left-3 top-3 flex items-center gap-1 bg-[var(--ed-orange)] px-3 py-1.5 text-[10px] font-bold uppercase text-white">
             <Check className="h-3 w-3" />
             In bundle
           </span>
         )}
 
         {soldOut && (
-          <span className="absolute inset-0 flex items-center justify-center bg-black/40">
-            <span className="rounded-full bg-black px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-white">
-              Sold out
-            </span>
+          <span className="ed-mono absolute inset-x-0 bottom-0 bg-[var(--ed-brown)] px-3 py-3 text-center text-[10px] font-bold uppercase text-[var(--ed-cream)]">
+            Sold out
           </span>
         )}
       </button>
 
-      <div className="flex flex-1 flex-col p-3 sm:p-4">
-        <p className="truncate text-[9px] font-semibold uppercase tracking-[0.18em] text-neutral-400">
-          {product.category?.name || "Collection"}
-        </p>
+      <div className="flex flex-1 flex-col pt-4">
+        <p className="ed-eyebrow ed-muted truncate text-[10px]">{product.category?.name || "Collection"}</p>
 
-        <h3 className="mt-1 line-clamp-2 min-h-[2.5rem] text-[13px] font-bold leading-5 sm:text-sm">
+        <h3 className="ed-display mt-1 line-clamp-2 min-h-[2.4rem] text-[clamp(16px,1.4vw,20px)] leading-[1.05]">
           {product.title}
         </h3>
 
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-sm font-black sm:text-base">{inr(product.price)}</span>
-          {hasOldPrice && (
-            <span className="text-[11px] text-neutral-400 line-through">{inr(product.oldPrice)}</span>
-          )}
+        <div className="ed-mono mt-2 flex flex-wrap items-baseline gap-x-2">
+          <span className={`text-[14px] font-bold ${hasOldPrice ? "text-[var(--ed-orange)]" : ""}`}>
+            {inr(product.price)}
+          </span>
+          {hasOldPrice && <span className="ed-muted text-[11px] line-through">{inr(product.oldPrice)}</span>}
+          {off > 0 && <span className="text-[10px] font-bold uppercase text-[var(--ed-orange)]">{off}% off</span>}
         </div>
 
         {/* Sizes: one scrollable row so narrow phone cards never overflow */}
         {!soldOut && (
-          <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-hide">
+          <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {sizes.map((size) => {
               const active = chosenSize === size;
 
@@ -188,11 +236,12 @@ function PieceCard({ product, selected, chosenSize, bundleFull, onSize, onToggle
                   key={size}
                   type="button"
                   disabled={selected}
+                  aria-pressed={active}
                   onClick={() => onSize(size)}
-                  className={`h-8 min-w-[2.25rem] shrink-0 rounded-lg border px-2 text-[11px] font-semibold transition ${
+                  className={`ed-mono h-9 min-w-[2.5rem] shrink-0 border px-3 text-[11px] font-bold transition ${
                     active
-                      ? "border-black bg-black text-white"
-                      : "border-neutral-200 bg-white text-neutral-700 hover:border-black"
+                      ? "border-[var(--ed-brown)] bg-[var(--ed-brown)] text-[var(--ed-cream)]"
+                      : "ed-hair hover:border-[var(--ed-orange)]"
                   } ${selected ? "cursor-not-allowed opacity-60" : ""}`}
                 >
                   {size}
@@ -207,12 +256,8 @@ function PieceCard({ product, selected, chosenSize, bundleFull, onSize, onToggle
             type="button"
             onClick={onToggle}
             disabled={!selected && !canAdd}
-            className={`flex h-10 w-full items-center justify-center gap-1.5 rounded-xl text-[11px] font-bold uppercase tracking-[0.12em] transition sm:h-11 sm:text-xs ${
-              selected
-                ? "bg-neutral-100 text-black hover:bg-neutral-200"
-                : canAdd
-                  ? "bg-black text-white hover:bg-neutral-800"
-                  : "cursor-not-allowed bg-neutral-100 text-neutral-400"
+            className={`h-11 w-full gap-1.5 px-4 text-[11px] ${
+              selected ? "ed-btn-line" : canAdd ? "ed-btn" : "ed-btn-dark"
             }`}
           >
             {selected ? (
@@ -225,7 +270,7 @@ function PieceCard({ product, selected, chosenSize, bundleFull, onSize, onToggle
               "Bundle full"
             ) : chosenSize ? (
               <>
-                <Plus className="h-3.5 w-3.5" /> Add
+                <Plus className="h-3.5 w-3.5" /> Add to bundle
               </>
             ) : (
               "Pick a size"
@@ -233,7 +278,7 @@ function PieceCard({ product, selected, chosenSize, bundleFull, onSize, onToggle
           </button>
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 }
 
@@ -379,66 +424,85 @@ const BuildYourLookPage = () => {
         BUNDLE_SIZE - selectedProducts.length > 1 ? "s" : ""
       }`;
 
+
   return (
-    <div className="min-h-screen bg-[#fafafa] pb-28 text-black lg:pb-0">
+    <div className="min-h-screen pb-28 text-[var(--ed-brown)] lg:pb-0">
       {/* HERO */}
-      <section className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto max-w-[1600px] px-4 py-8 sm:px-6 md:px-8 md:py-12">
-          <div className="inline-flex items-center gap-2 rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.25em] text-neutral-500">
-            <Sparkles className="h-3.5 w-3.5" />
-            Create your bundle
+      <section className="border-b ed-hair">
+        <div className="mx-auto max-w-[1440px] px-5 pb-10 pt-12 md:px-12 md:pb-16 md:pt-20">
+          <Rise y={16}>
+            <p className="ed-eyebrow mb-5">[ CREATE YOUR BUNDLE ]</p>
+          </Rise>
+
+          <div className="ed-display text-[clamp(52px,11vw,176px)] leading-[0.88]">
+            <SplitHeading as="h1" lines={["Pick 2."]} delay={0.1} />
+            {/* outline line drawn here: the shared outline option strokes with currentColor (transparent) */}
+            <SplitHeading
+              as="p"
+              lines={["Save 10%."]}
+              delay={0.25}
+              className="[-webkit-text-stroke:2px_var(--ed-orange)] text-transparent"
+            />
           </div>
 
-          <h1 className="mt-4 text-3xl font-black tracking-[-0.04em] sm:text-5xl md:text-6xl">
-            Pick 2. Save 10%.
-          </h1>
+          <motion.p
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, ease: EASE, delay: 0.5 }}
+            className="ed-mono mt-6 max-w-xl text-[12px] leading-[1.8]"
+          >
+            Mix any two pieces into your own bundle and get <b className="text-[var(--ed-orange)]">10% off</b>{" "}
+            automatically.
+          </motion.p>
 
-          <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-500 sm:text-base">
-            Mix any two pieces into your own bundle and get{" "}
-            <span className="font-semibold text-black">10% off</span> automatically.
-          </p>
-
-          <ol className="mt-6 grid max-w-2xl grid-cols-3 gap-2 sm:gap-3">
+          <ol className="mt-10 grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-3">
             {["Pick a piece", "Choose its size", "Add the bundle"].map((step, i) => (
-              <li
+              <motion.li
                 key={step}
-                className="rounded-2xl border border-neutral-200 bg-neutral-50 px-3 py-3 sm:px-4"
+                initial={{ opacity: 0, y: 24 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, ease: EASE, delay: 0.6 + i * 0.1 }}
+                className="ed-panel flex items-center gap-4 px-5 py-4"
               >
-                <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-neutral-400">
-                  Step {i + 1}
+                <span
+                  className="ed-display text-[40px] text-transparent"
+                  style={{ WebkitTextStroke: "1.5px var(--ed-orange)" }}
+                >
+                  {i + 1}
                 </span>
-                <p className="mt-1 text-xs font-semibold leading-4 sm:text-sm">{step}</p>
-              </li>
+                <span className="ed-mono text-[12px] font-bold">{step}</span>
+              </motion.li>
             ))}
           </ol>
         </div>
       </section>
 
-      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6 md:px-8 md:py-8">
-        {/* SEARCH + CATEGORIES */}
-        <div className="sticky top-0 z-30 -mx-4 bg-[#fafafa]/95 px-4 pb-3 pt-3 backdrop-blur-xl sm:-mx-6 sm:px-6 md:-mx-8 md:px-8">
-          <div className="flex h-11 items-center rounded-2xl border border-neutral-200 bg-white px-4 focus-within:border-black">
-            <Search size={18} className="mr-3 shrink-0 text-neutral-400" />
+      <div className="mx-auto max-w-[1440px] px-5 pb-10 md:px-12">
+        {/* SEARCH + CATEGORIES (sticks under the site header on phones; static on desktop so the pinned bundle card has the room) */}
+        <div className="sticky top-[96px] z-30 -mx-5 border-b ed-hair bg-[color-mix(in_srgb,var(--ed-cream)_95%,transparent)] px-5 pb-3 pt-4 backdrop-blur-xl md:-mx-12 md:px-12 lg:static">
+          <div className="ed-field flex h-12 items-center pl-4">
+            <Search size={18} className="shrink-0 opacity-60" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search pieces..."
-              className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-sm font-medium outline-none placeholder:text-neutral-400 focus:ring-0"
+              aria-label="Search pieces"
+              className="h-full min-w-0 flex-1 px-3"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
-                className="ml-2 flex h-7 w-7 items-center justify-center rounded-full bg-neutral-100 text-neutral-500 hover:bg-black hover:text-white"
+                className="mr-2 flex h-8 w-8 shrink-0 items-center justify-center bg-[var(--ed-sand)] transition hover:bg-[var(--ed-brown)] hover:text-[var(--ed-cream)]"
               >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
 
-          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
+          <div className="mt-3 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[{ _id: "all", name: "All pieces" }, ...categories].map((category) => {
               const active = String(activeCategory) === String(category._id);
 
@@ -447,54 +511,61 @@ const BuildYourLookPage = () => {
                   key={category._id}
                   type="button"
                   onClick={() => setActiveCategory(category._id)}
-                  className={`shrink-0 rounded-full px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] transition ${
-                    active
-                      ? "bg-black text-white"
-                      : "border border-neutral-200 bg-white text-neutral-500 hover:border-black hover:text-black"
+                  aria-pressed={active}
+                  className={`ed-mono relative shrink-0 px-5 py-2.5 text-[11px] font-bold uppercase transition-colors ${
+                    active ? "text-white" : "hover:text-[var(--ed-orange)]"
                   }`}
                 >
-                  {category.name}
+                  {active && (
+                    <motion.span
+                      layoutId="byl-cat"
+                      className="absolute inset-0 bg-[var(--ed-orange)]"
+                      transition={{ duration: 0.4, ease: EASE }}
+                    />
+                  )}
+                  <span className="relative">{category.name}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="mt-4 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] xl:gap-12">
+        <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_400px] xl:gap-14">
           {/* PIECES */}
           <main>
-            <div className="mb-4 flex items-end justify-between">
-              <h2 className="text-xl font-black tracking-tight md:text-2xl">Choose your pieces</h2>
-              <p className="text-xs text-neutral-400">{filteredProducts.length} items</p>
+            <div className="mb-8 flex items-end justify-between">
+              <h2 className="ed-display text-[clamp(28px,3.4vw,48px)]">Choose your pieces</h2>
+              <p className="ed-eyebrow ed-muted">{filteredProducts.length} items</p>
             </div>
 
             {loading ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 2xl:grid-cols-4">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 sm:gap-x-5 2xl:grid-cols-4">
                 {[...Array(6)].map((_, i) => (
-                  <div key={i} className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
-                    <div className="aspect-[3/4] animate-pulse bg-neutral-200" />
-                    <div className="space-y-2 p-3">
-                      <div className="h-3 w-16 animate-pulse rounded bg-neutral-200" />
-                      <div className="h-4 w-3/4 animate-pulse rounded bg-neutral-200" />
-                      <div className="h-9 animate-pulse rounded-xl bg-neutral-200" />
-                    </div>
+                  <div key={i} className="animate-pulse">
+                    <div className="ed-cut-tr aspect-[3/4] bg-[var(--ed-tan)]" />
+                    <div className="mt-4 h-3 w-16 bg-[var(--ed-sand)]" />
+                    <div className="mt-2 h-4 w-3/4 bg-[var(--ed-sand)]" />
+                    <div className="mt-4 h-11 bg-[var(--ed-sand)]" />
                   </div>
                 ))}
               </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="flex min-h-[320px] flex-col items-center justify-center rounded-3xl border border-dashed border-neutral-300 bg-white text-center">
-                <ShoppingBag className="h-8 w-8 text-neutral-300" />
-                <h3 className="mt-3 font-semibold">No pieces found</h3>
-                <p className="mt-1 text-sm text-neutral-400">Try another category or search.</p>
-              </div>
+              <Rise>
+                <div className="flex min-h-[320px] flex-col items-center justify-center border border-dashed border-[var(--ed-brown)] bg-[var(--ed-sand)] text-center">
+                  <ShoppingBag className="h-8 w-8 text-[var(--ed-orange)]" />
+                  <h3 className="ed-display mt-3 text-[28px]">No pieces found</h3>
+                  <p className="ed-mono ed-muted mt-2 text-[11px]">Try another category or search.</p>
+                </div>
+              </Rise>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 2xl:grid-cols-4">
-                {filteredProducts.map((product) => {
+              <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 sm:gap-x-5 2xl:grid-cols-4">
+                {filteredProducts.map((product, i) => {
                   const id = String(product._id);
 
                   return (
                     <PieceCard
                       key={id}
+                      index={i}
                       product={product}
                       selected={selectedIds.includes(id)}
                       chosenSize={sizes[id]}
@@ -513,29 +584,23 @@ const BuildYourLookPage = () => {
             )}
           </main>
 
-          {/* DESKTOP: YOUR BUNDLE */}
-          <aside className="hidden lg:block">
-            <div className="sticky top-36 rounded-3xl border border-neutral-200 bg-white p-6 shadow-sm">
+          {/* DESKTOP: YOUR BUNDLE (the column stretches so the card can stay pinned) */}
+          <aside className="hidden lg:block lg:self-stretch">
+            {/* pinned under the header; it has to fit the window height, so it scrolls inside if the window is very short */}
+            <div
+              data-lenis-prevent
+              className="sticky top-[112px] max-h-[calc(100svh-132px)] overflow-y-auto bg-[var(--ed-brown)] p-6 text-[var(--ed-cream)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
               <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-black tracking-tight">Your bundle</h2>
-                <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-bold">
+                <h2 className="ed-display text-[26px]">Your bundle</h2>
+                <span className="ed-mono bg-[var(--ed-orange)] px-3 py-1 text-[11px] font-bold text-white">
                   {selectedProducts.length}/{BUNDLE_SIZE}
                 </span>
               </div>
 
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                {slots.map((product, i) => (
-                  <Slot
-                    key={i}
-                    index={i}
-                    product={product}
-                    size={product ? sizes[String(product._id)] : null}
-                    onRemove={removePiece}
-                  />
-                ))}
-              </div>
+              <SlotPair className="mt-4" short slots={slots} sizes={sizes} onRemove={removePiece} />
 
-              <div className="mt-6">
+              <div className="mt-5">
                 <PriceSummary subtotal={subtotal} discount={discount} total={total} />
               </div>
 
@@ -543,13 +608,13 @@ const BuildYourLookPage = () => {
                 type="button"
                 disabled={!ready || isAddingBundle}
                 onClick={handleAddBundle}
-                className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-black text-xs font-bold uppercase tracking-[0.16em] text-white transition hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-30"
+                className="ed-btn group mt-5 h-14 w-full"
               >
                 {isAddingBundle ? "Adding…" : ctaLabel}
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </button>
 
-              <p className="mt-3 text-center text-[11px] text-neutral-400">
+              <p className="ed-mono mt-3 text-center text-[10px] opacity-60">
                 10% bundle discount applied automatically
               </p>
             </div>
@@ -559,7 +624,7 @@ const BuildYourLookPage = () => {
 
       {/* MOBILE / TABLET: bottom bar + sheet */}
       <div className="lg:hidden">
-        <div className="fixed inset-x-0 bottom-0 z-[60] border-t border-neutral-200 bg-white/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur-xl">
+        <div className="fixed inset-x-0 bottom-0 z-[60] border-t ed-hair bg-[color-mix(in_srgb,var(--ed-cream)_96%,transparent)] px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur-xl">
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <button
               type="button"
@@ -577,74 +642,78 @@ const BuildYourLookPage = () => {
               onClick={() => setShowSheet(true)}
               className="min-w-0 flex-1 text-left"
             >
-              <p className="text-xs text-neutral-500">
+              <p className="ed-mono text-[11px] ed-muted">
                 {selectedProducts.length}/{BUNDLE_SIZE} pieces
-                {discount > 0 && <span className="text-green-600"> · save {inr(discount)}</span>}
+                {discount > 0 && <span className="font-bold text-[var(--ed-orange)]"> · save {inr(discount)}</span>}
               </p>
-              <p className="text-lg font-black leading-6">{inr(total)}</p>
+              <p className="ed-display text-[22px] leading-6">{inr(total)}</p>
             </button>
 
             <button
               type="button"
               disabled={!ready || isAddingBundle}
               onClick={handleAddBundle}
-              className="h-11 shrink-0 rounded-xl bg-black px-4 text-[11px] font-bold uppercase tracking-[0.12em] text-white disabled:bg-neutral-200 disabled:text-neutral-400"
+              className="ed-btn h-12 shrink-0 px-5 text-[11px]"
             >
               {isAddingBundle ? "Adding…" : ready ? "Add to bag" : `Pick ${BUNDLE_SIZE - selectedProducts.length}`}
             </button>
           </div>
         </div>
 
-        {showSheet && (
-          <>
-            <div
+        <AnimatePresence>
+          {showSheet && (
+            <motion.div
+              key="sheet"
+              className="fixed inset-0 z-[10020] flex items-end bg-black/55 backdrop-blur-sm"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
               onClick={() => setShowSheet(false)}
-              className="fixed inset-0 z-[65] bg-black/50 backdrop-blur-sm"
-            />
+            >
+              <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Your bundle"
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ duration: 0.45, ease: EASE }}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[88vh] w-full overflow-y-auto bg-[var(--ed-brown)] px-5 pb-[max(env(safe-area-inset-bottom),20px)] pt-3 text-[var(--ed-cream)]"
+              >
+                <div className="mx-auto h-1 w-12 bg-[color-mix(in_srgb,var(--ed-cream)_30%,transparent)]" />
 
-            <div className="fixed inset-x-0 bottom-0 z-[70] max-h-[88vh] overflow-y-auto rounded-t-[28px] bg-white px-5 pb-[max(env(safe-area-inset-bottom),20px)] pt-3 shadow-[0_-20px_60px_rgba(0,0,0,.2)]">
-              <div className="mx-auto h-1.5 w-12 rounded-full bg-neutral-300" />
+                <div className="mt-4 flex items-center justify-between">
+                  <h2 className="ed-display text-[26px]">Your bundle</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowSheet(false)}
+                    aria-label="Close"
+                    className="flex h-10 w-10 items-center justify-center border border-[color-mix(in_srgb,var(--ed-cream)_30%,transparent)] transition hover:bg-[var(--ed-cream)] hover:text-[var(--ed-brown)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
 
-              <div className="mt-4 flex items-center justify-between">
-                <h2 className="text-2xl font-black">Your bundle</h2>
+                <SlotPair className="mx-auto mt-4 max-w-sm" slots={slots} sizes={sizes} onRemove={removePiece} />
+
+                <div className="mt-6">
+                  <PriceSummary subtotal={subtotal} discount={discount} total={total} />
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setShowSheet(false)}
-                  aria-label="Close"
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-100"
+                  disabled={!ready || isAddingBundle}
+                  onClick={ready ? handleAddBundle : () => setShowSheet(false)}
+                  className="ed-btn mt-6 h-14 w-full"
                 >
-                  <X className="h-5 w-5" />
+                  {isAddingBundle ? "Adding…" : ready ? "Add bundle to bag" : "Keep choosing"}
+                  <ChevronRight className="h-4 w-4" />
                 </button>
-              </div>
-
-              <div className="mx-auto mt-4 grid max-w-sm grid-cols-2 gap-3">
-                {slots.map((product, i) => (
-                  <Slot
-                    key={i}
-                    index={i}
-                    product={product}
-                    size={product ? sizes[String(product._id)] : null}
-                    onRemove={removePiece}
-                  />
-                ))}
-              </div>
-
-              <div className="mt-5 rounded-2xl bg-neutral-50 p-4">
-                <PriceSummary subtotal={subtotal} discount={discount} total={total} />
-              </div>
-
-              <button
-                type="button"
-                disabled={!ready || isAddingBundle}
-                onClick={ready ? handleAddBundle : () => setShowSheet(false)}
-                className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-black text-xs font-bold uppercase tracking-[0.16em] text-white disabled:opacity-40"
-              >
-                {isAddingBundle ? "Adding…" : ready ? "Add Bundle to Bag" : "Keep choosing"}
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </>
-        )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

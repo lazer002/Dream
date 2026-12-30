@@ -1,11 +1,11 @@
 export default function EmptyState() {
   return (
-    <div className="py-32 text-center">
-      <h3 className="text-2xl font-bold">
+    <div className="ed-panel py-24 text-center">
+      <h3 className="ed-display text-[clamp(28px,3vw,40px)]">
         No Products Found
       </h3>
 
-      <p className="text-neutral-500 mt-3">
+      <p className="ed-mono ed-muted mt-3 text-[12px]">
         Try another category.
       </p>
     </div>

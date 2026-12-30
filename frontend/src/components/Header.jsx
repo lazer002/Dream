@@ -1,26 +1,51 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowRight,
   Menu,
   Search,
-  ShoppingCart,
+  ShoppingBag,
   User,
   X,
-  Clock ,ChevronRight,Heart ,Package ,LogOut ,ChevronLeft
+  Clock, ChevronRight, Heart, Package, LogOut,
+  ChevronDown, Truck, Headphones, ShieldCheck
 } from "lucide-react";
 import {
   Link,
   useLocation,
 } from "react-router-dom";
+import { toast } from "react-hot-toast";
 import { useCart } from "../state/CartContext.jsx";
 import { useAuth } from "../state/AuthContext.jsx";
 import { useWishlist } from "../state/WishlistContext.jsx";
+import Logo from "./Logo.jsx";
+import QuickViewModal from "./QuickViewModal.jsx";
+import MegaMenu from "./MegaMenu.jsx";
 
 import {
   useGetCategoriesQuery,
   useGetProductsQuery,
 } from "@/store/api";
+
+/** Nav label that rolls up on hover: the same text slides in from below (second copy in `alt` colour). */
+function RollText({ children, alt = "text-[var(--ed-orange)]" }) {
+  return (
+    <span className="relative inline-block overflow-hidden align-middle">
+      <span className="block transition-transform duration-300 ease-out group-hover/nav:-translate-y-full">
+        {children}
+      </span>
+      <span
+        aria-hidden="true"
+        className={`absolute left-0 top-0 block translate-y-full transition-transform duration-300 ease-out group-hover/nav:translate-y-0 ${alt}`}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
 
 const navItems = [
   {
@@ -50,354 +75,32 @@ const navItems = [
     url: "/build-your-look",
     badge: "NEW",
   },
+  {
+    id: "sale",
+    title: "SALE",
+    url: "/products?onSale=true",
+    pill: true,
+  },
+];
+
+// Strip above the header. Only claims the site really backs up (server charges no shipping;
+// support hours match the "Why choose us" section).
+const announcements = [
+  { Icon: Truck, text: "Free Shipping on All Orders" },
+  { Icon: Headphones, text: "Customer Support Mon–Fri, 10 am – 7 pm" },
+  { Icon: ShieldCheck, text: "Secure & Smooth Payments" },
 ];
 
 
-
-function QuickViewModal({
-  product,
-  onClose,
-}) {
-  const { add } = useCart();
-
-  const [selectedSize, setSelectedSize] =
-    useState("");
-
-  const inventory =
-    product?.inventory || {};
-
-  const stock =
-    inventory?.stock ||
-    inventory ||
-    {};
-
-  const sizes = Object.entries(stock)
-    .filter(
-      ([, qty]) => Number(qty) > 0
-    )
-    .map(([size]) => size);
-
-  const selectedStock = selectedSize
-    ? Number(stock[selectedSize] || 0)
-    : 0;
-
-  const outOfStock =
-    product?.inventory?.trackInventory !==
-    false &&
-    sizes.length === 0;
-
-  const handleAdd = async () => {
-    if (!selectedSize) {
-      toast.error("Please select a size");
-      return;
-    }
-
-    if (
-      product?.inventory?.trackInventory !==
-      false &&
-      selectedStock <= 0
-    ) {
-      toast.error("This size is out of stock");
-      return;
-    }
-
-    await add(
-      product.publicId,
-      selectedSize,
-      1
-    );
-
-    onClose();
-  };
-
-  return (
-    <div className="
-  fixed
-  inset-0
-  z-[99999]
-  flex
-  items-center
-  justify-center
-  p-4
-">
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
-      />
-
-      <div className="
-    relative
-    z-10
-    w-full
-    max-w-4xl
-    max-h-[90vh]
-    overflow-y-auto
-    rounded-2xl
-    bg-white
-    shadow-2xl
-  ">
-        <button
-          type="button"
-          onClick={onClose}
-          className="
-            absolute
-            right-4
-            top-4
-            z-10
-            flex
-            h-10
-            w-10
-            items-center
-            justify-center
-            rounded-full
-            bg-white
-            shadow
-            transition
-            hover:bg-black
-            hover:text-white
-          "
-        >
-          <X size={18} />
-        </button>
-
-        <div className="
-          grid
-          grid-cols-1
-          md:grid-cols-2
-        ">
-          <div className="
-             h-[45vh]
-  min-h-[300px]
-  max-h-[650px]
-  bg-neutral-100
-  overflow-hidden
-  md:h-[70vh]
-          ">
-
-            
-            <img
-              src={
-                product?.images?.[0] ||
-                product?.mainImage ||
-                "/placeholder.png"
-              }
-              alt={product?.title}
-              className="
-                h-full
-                w-full
-                object-cover
-              "
-            />
-          </div>
-
-          <div className="
-            flex
-            flex-col
-            justify-center
-            p-7
-            md:p-10
-          ">
-            <p className="
-              text-[9px]
-              font-bold
-              uppercase
-              tracking-[0.25em]
-              text-neutral-400
-            ">
-              {product?.category?.name ||
-                "Product"}
-            </p>
-
-            <h2 className="
-              mt-3
-              text-2xl
-              font-black
-              uppercase
-              tracking-tight
-            ">
-              {product?.title}
-            </h2>
-
-            <div className="
-              mt-5
-              flex
-              items-center
-              gap-3
-            ">
-              {product?.onSale && (
-                <span className="
-                  text-sm
-                  text-neutral-400
-                  line-through
-                ">
-                  ₹
-                  {Math.round(
-                    Number(product.price) /
-                    0.7
-                  ).toLocaleString("en-IN")}
-                </span>
-              )}
-
-              <span className="
-                text-xl
-                font-bold
-              ">
-                ₹
-                {Number(
-                  product?.price || 0
-                ).toLocaleString("en-IN")}
-              </span>
-            </div>
-
-            {!outOfStock && (
-              <>
-                <p className="
-                  mt-8
-                  text-[10px]
-                  font-bold
-                  uppercase
-                  tracking-[0.18em]
-                ">
-                  Select size
-                </p>
-
-                <div className="
-                  mt-3
-                  flex
-                  flex-wrap
-                  gap-2
-                ">
-                  {sizes.map((size) => {
-                    const qty =
-                      Number(
-                        stock[size] || 0
-                      );
-
-                    const selected =
-                      selectedSize === size;
-
-                    return (
-                      <button
-                        key={size}
-                        type="button"
-                        onClick={() =>
-                          setSelectedSize(
-                            size
-                          )
-                        }
-                        className={`
-                          min-w-14
-                          border
-                          px-4
-                          py-3
-                          text-xs
-                          font-bold
-                          transition
-                          ${selected
-                            ? "border-black bg-black text-white"
-                            : "border-neutral-200 hover:border-black"
-                          }
-                        `}
-                      >
-                        {size}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {selectedSize && (
-                  <p className="
-                    mt-3
-                    text-[10px]
-                    font-semibold
-                    uppercase
-                    tracking-wider
-                    text-neutral-400
-                  ">
-                    {selectedStock} available
-                  </p>
-                )}
-              </>
-            )}
-
-            {outOfStock && (
-              <p className="
-                mt-8
-                text-xs
-                font-bold
-                uppercase
-                tracking-[0.15em]
-                text-red-500
-              ">
-                Out of stock
-              </p>
-            )}
-
-            <button
-              type="button"
-              disabled={
-                outOfStock ||
-                !selectedSize
-              }
-              onClick={handleAdd}
-              className="
-                mt-8
-                flex
-                h-14
-                w-full
-                items-center
-                justify-center
-                bg-black
-                text-xs
-                font-bold
-                uppercase
-                tracking-[0.18em]
-                text-white
-                transition
-                hover:bg-neutral-800
-                disabled:cursor-not-allowed
-                disabled:opacity-30
-              "
-            >
-              Add to bag
-            </button>
-
-            <Link
-              to={`/product/${product?.publicId}`}
-              onClick={onClose}
-              className="
-                mt-3
-                flex
-                h-12
-                w-full
-                items-center
-                justify-center
-                border
-                border-neutral-200
-                text-[10px]
-                font-bold
-                uppercase
-                tracking-[0.16em]
-                transition
-                hover:border-black
-              "
-            >
-              View full product
-            </Link>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function Header() {
   const location = useLocation();
 
   const { user, logout } = useAuth();
-  const { items } = useCart();
-  const { wishlist } = useWishlist();
+  const { items: cartItems } = useCart();
+  const { wishlist: wishlistItems } = useWishlist();
+  const items = Array.isArray(cartItems) ? cartItems : [];
+  const wishlist = Array.isArray(wishlistItems) ? wishlistItems : [];
 
   /* =========================
      CATEGORIES
@@ -438,19 +141,9 @@ export default function Header() {
   const [quickViewProduct, setQuickViewProduct] =
     useState(null);
 const closeTimeoutRef = useRef(null);
-const categoryScrollRef = useRef(null);
+const searchInputRef = useRef(null);
 
-const [categoryScrollState, setCategoryScrollState] = useState({
-  left: false,
-  right: true,
-});
-
-  const baseClass = `
-    text-[13px]
-    font-bold
-    tracking-[0.18em]
-    uppercase
-  `;
+const [hoverCat, setHoverCat] = useState(null);
 
   /* =========================
      MENU
@@ -470,55 +163,66 @@ const [categoryScrollState, setCategoryScrollState] = useState({
         setActiveMenu(null);
       }, 180);
   };
-useEffect(() => {
-  const el = categoryScrollRef.current;
-
-  if (!el) return;
-
-  const updateCategoryScroll = () => {
-    const maxScroll =
-      el.scrollWidth - el.clientWidth;
-
-    const currentScroll = el.scrollLeft;
-
-    setCategoryScrollState({
-      left: currentScroll > 5,
-      right: currentScroll < maxScroll - 5,
-    });
-  };
-
-  updateCategoryScroll();
-
-  el.addEventListener(
-    "scroll",
-    updateCategoryScroll,
-    { passive: true }
-  );
-
-  window.addEventListener(
-    "resize",
-    updateCategoryScroll
-  );
-
-  return () => {
-    el.removeEventListener(
-      "scroll",
-      updateCategoryScroll
-    );
-
-    window.removeEventListener(
-      "resize",
-      updateCategoryScroll
-    );
-  };
-}, [categories.length, activeMenu]);
   useEffect(() => {
     setActiveMenu(null);
     setMobileOpen(false);
+    setSearchOpen(false);
+    setQuickViewProduct(null);
   }, [
     location.pathname,
     location.search,
   ]);
+
+  /* =========================
+     ESCAPE CLOSES OVERLAYS
+     (top-most first: quick view, search, drawer, mega menu)
+  ========================= */
+
+  useEffect(() => {
+    if (
+      !quickViewProduct &&
+      !searchOpen &&
+      !mobileOpen &&
+      !activeMenu
+    ) {
+      return;
+    }
+
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+
+      if (quickViewProduct) {
+        setQuickViewProduct(null);
+      } else if (searchOpen) {
+        setSearchOpen(false);
+      } else if (mobileOpen) {
+        setMobileOpen(false);
+      } else {
+        setActiveMenu(null);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+
+    return () =>
+      window.removeEventListener("keydown", onKeyDown);
+  }, [quickViewProduct, searchOpen, mobileOpen, activeMenu]);
+
+  /* =========================
+     FOCUS SEARCH WHEN OPENED
+     (the input is always mounted, so autoFocus grabbed focus
+     on every page load while the overlay was hidden)
+  ========================= */
+
+  useEffect(() => {
+    if (!searchOpen) return;
+
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 50);
+
+    return () => clearTimeout(timer);
+  }, [searchOpen]);
 
   /* =========================
      SEARCH
@@ -595,69 +299,120 @@ useEffect(() => {
     setQuery("");
   };
 
+  /* =========================
+     MOBILE ANNOUNCEMENT ROTATION
+  ========================= */
+
+  const [announceIdx, setAnnounceIdx] = useState(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setAnnounceIdx((i) => (i + 1) % announcements.length);
+    }, 3600);
+
+    return () => clearInterval(timer);
+  }, []);
+
   return (
     <header
       className="
         sticky top-0 z-[10000]
-        bg-white/95 
-        border-b border-gray-100
+        ep-drop
+        border-b border-[color-mix(in_srgb,var(--ed-brown)_20%,transparent)]
+        bg-[color-mix(in_srgb,var(--ed-cream)_95%,transparent)] text-[var(--ed-brown)] backdrop-blur
       "
     >
+      {/* ANNOUNCEMENT BAR */}
+      <div className="bg-[var(--ed-brown)] text-[var(--ed-cream)]">
+        {/* Desktop: all three, divided */}
+        <ul className="mx-auto hidden h-9 max-w-[1500px] items-center justify-center md:flex">
+          {announcements.map(({ Icon, text }, i) => (
+            <li
+              key={text}
+              className={`ed-mono flex items-center gap-2 px-8 text-[11px] font-bold uppercase tracking-[0.02em] ${
+                i > 0 ? "border-l border-[color-mix(in_srgb,var(--ed-cream)_25%,transparent)]" : ""
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0 text-[var(--ed-orange)]" strokeWidth={1.75} aria-hidden="true" />
+              {text}
+            </li>
+          ))}
+        </ul>
+
+        {/* Mobile: one line, rotating */}
+        <div className="relative flex h-8 items-center justify-center overflow-hidden md:hidden" aria-live="polite">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.p
+              key={announceIdx}
+              initial={{ y: 14, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -14, opacity: 0 }}
+              transition={{ duration: 0.35 }}
+              className="ed-mono flex items-center gap-2 px-4 text-[11px] font-bold uppercase tracking-[0.02em]"
+            >
+              {(() => {
+                const { Icon, text } = announcements[announceIdx];
+                return (
+                  <>
+                    <Icon className="h-4 w-4 shrink-0 text-[var(--ed-orange)]" strokeWidth={1.75} aria-hidden="true" />
+                    <span className="truncate">{text}</span>
+                  </>
+                );
+              })()}
+            </motion.p>
+          </AnimatePresence>
+        </div>
+      </div>
+
       {/* NAVBAR */}
       <div
         className="
           relative
-          h-[74px]
-          px-6 xl:px-10
+          h-[60px]
+          px-5 xl:px-10
           flex items-center justify-between
         "
       >
         {/* LEFT */}
         <div
           className="
-            flex items-center gap-16
+            flex items-center gap-10 2xl:gap-16
           "
         >
           {/* MOBILE MENU */}
           <button
-            className="xl:hidden"
+            type="button"
+            aria-label="Open menu"
+            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full transition hover:bg-[var(--ed-sand)] xl:hidden"
             onClick={() =>
               setMobileOpen(true)
             }
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="h-6 w-6" />
           </button>
 
           {/* LOGO */}
           <Link
             to="/"
-            className="
-              hidden xl:block
-              text-[28px]
-              font-black
-              tracking-tight
-              uppercase
-              [transform:scaleX(1.15)]
-              origin-left
-            "
+            aria-label="ENDPOINT home"
+            className="hidden xl:block"
           >
-            GARRIB
+            <Logo className="h-[1.3rem] w-auto text-[var(--ed-brown)]" />
           </Link>
 
           {/* NAV */}
           <nav
             className="
-    hidden xl:flex
-    items-center gap-2
+    hidden xl:absolute xl:left-1/2 xl:flex xl:-translate-x-1/2
+    items-center gap-1
   "
           >
             {navItems.map((item) => {
-              const active =
-                item.url === "/"
-                  ? false
-                  : location.pathname.startsWith(
-                    item.url
-                  );
+              const active = item.pill
+                ? false
+                : item.url === "/"
+                  ? location.pathname === "/"
+                  : location.pathname.startsWith(item.url);
 
               return (
                 <div
@@ -675,25 +430,20 @@ useEffect(() => {
                 >
                   <Link
                     to={item.url}
-                    className={`
-            ${baseClass}
-
-            px-5 py-3
-            rounded-full
-
-            transition-all duration-300 ease-out
-
-            hover:bg-black
-            hover:text-white
-            hover:scale-[1.03]
-
-            ${active
-                        ? "bg-black text-white"
-                        : "text-black"
-                      }
-          `}
+                    className={`group/nav ed-mono relative inline-flex items-center gap-1 text-[12px] font-bold uppercase tracking-[0.03em] transition-colors duration-200 ${
+                      item.pill
+                        ? "ed-cut-tr ml-2 bg-[var(--ed-orange)] px-5 py-2.5 text-white hover:bg-[var(--ed-brown)]"
+                        : `px-4 py-3 text-[var(--ed-brown)] after:absolute after:bottom-1.5 after:left-4 after:right-4 after:h-[2px] after:origin-left after:bg-[var(--ed-orange)] after:transition-transform after:duration-300 ${
+                            active
+                              ? "after:scale-x-100"
+                              : "after:scale-x-0 hover:after:scale-x-100"
+                          }`
+                    }`}
                   >
-                    {item.title}
+                    <RollText alt={item.pill ? "text-white" : "text-[var(--ed-orange)]"}>{item.title}</RollText>
+                    {item.megaMenu && (
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" />
+                    )}
                   </Link>
                 </div>
               );
@@ -704,1573 +454,811 @@ useEffect(() => {
         {/* MOBILE LOGO */}
         <div
           className="
-            absolute left-1/2 max-[380px]:left-[37%]
-          
+            absolute left-[44%] max-[380px]:left-[40%]
+
             -translate-x-1/2
             xl:hidden
           "
         >
           <Link
             to="/"
-            className="
-              text-[22px]
-              font-black
-              tracking-tight
-              uppercase
-              [transform:scaleX(1.1)]
-            "
+            aria-label="ENDPOINT home"
+            className="block"
           >
-            GARRIB
+            <Logo className="h-4 w-auto text-[var(--ed-brown)] max-[380px]:h-[13px]" />
           </Link>
         </div>
 
         {/* RIGHT */}
         <div
           className="
-            flex items-center gap-5
+            flex items-center gap-0.5
           "
         >
           {user && user.role == "admin" && (
-            <Link to="/admin" className="text-sm font-medium">
+            <Link to="/admin" className="mr-2 rounded-full bg-neutral-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wider">
               {user.role}
             </Link>
           )}
 
           {/* SEARCH */}
           <button
+            type="button"
+            aria-label="Search"
+            className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-[var(--ed-sand)] max-[380px]:h-9 max-[380px]:w-9"
             onClick={() =>
               setSearchOpen(true)
             }
           >
-            <Search className="w-5 h-5" />
+            <Search className="h-5 w-5" />
           </button>
 
+          {/* WISHLIST */}
+          <Link
+            to="/wishlist"
+            aria-label={`Wishlist${wishlist.length ? `, ${wishlist.length} saved` : ""}`}
+            className="relative hidden h-10 w-10 items-center justify-center rounded-full transition hover:bg-[var(--ed-sand)] md:flex"
+          >
+            <Heart className="h-5 w-5" />
+            {wishlist.length > 0 && (
+              <span className="absolute right-0 top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--ed-orange)] px-1 text-[10px] font-bold text-white ring-2 ring-[var(--ed-cream)]">
+                {wishlist.length}
+              </span>
+            )}
+          </Link>
+
           {/* PROFILE */}
-          <div className="relative group">
+          <div className="group relative">
             <button
+              type="button"
+              aria-label="Account"
               className="
-                relative p-2 rounded-full
-                hover:bg-gray-100
-                transition-colors
+                relative flex h-10 w-10 items-center justify-center rounded-full
+                transition-colors hover:bg-[var(--ed-sand)] max-[380px]:h-9 max-[380px]:w-9
               "
             >
-              <User className="w-5 h-5" />
-{wishlist.length > 0 && (
-  <span className="absolute top-1 right-1 flex h-2.5 w-2.5 items-center justify-center">
-    {/* Pulse */}
-    <span
-      className="
-        absolute
-        h-2.5
-        w-2.5
-        rounded-full
-        bg-[#B6FF2E]
-        wishlist-pulse
-      "
-    />
-
-    {/* Core */}
-    <span
-      className="
-        relative
-        h-1.5
-        w-1.5
-        rounded-full
-        bg-[#B6FF2E]
-        ring-1
-        ring-white
-      "
-    />
-  </span>
-)}
+              <User className="h-5 w-5" />
+              {wishlist.length > 0 && (
+                <span className="absolute right-1.5 top-1.5 flex h-2.5 w-2.5 items-center justify-center md:hidden">
+                  <span className="absolute h-2.5 w-2.5 animate-ping rounded-full bg-[color-mix(in_srgb,var(--ed-orange)_40%,transparent)]" />
+                  <span className="relative h-1.5 w-1.5 rounded-full bg-[var(--ed-orange)] ring-1 ring-[var(--ed-cream)]" />
+                </span>
+              )}
             </button>
 
- <div
-  className="
-    absolute right-0 mt-3
-    w-[310px]
-    overflow-hidden
-    rounded-2xl
-    border border-gray-200
-    bg-white
-    shadow-[0_20px_50px_rgba(0,0,0,0.12)]
-    opacity-0 invisible
-    translate-y-2
-    group-hover:opacity-100
-    group-hover:visible
-    group-hover:translate-y-0
-    transition-all duration-200
-    z-50
-  "
->
-  {user ? (
-    <>
-      {/* ACCOUNT HEADER */}
+            <div
+              className="
+                fixed inset-x-3 top-[96px]
+                sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-3 sm:w-[340px]
+                overflow-hidden
+                rounded-3xl
+                border border-neutral-200
+                bg-white
+                shadow-[0_24px_60px_rgba(0,0,0,0.16)]
+                opacity-0 invisible
+                translate-y-2
+                group-hover:opacity-100
+                group-hover:visible
+                group-hover:translate-y-0
+                group-focus-within:opacity-100
+                group-focus-within:visible
+                group-focus-within:translate-y-0
+                transition-all duration-300
+                z-50
+              "
+            >
+              {user ? (
+                <>
+                  {/* ACCOUNT HEADER */}
+                  <div className="border-b border-neutral-200 px-5 py-5">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black text-sm font-black uppercase text-white">
+                        {user?.name?.charAt(0) || user?.email?.charAt(0) || "U"}
+                      </div>
 
-      <div className="border-b border-gray-100 px-5 py-5">
-        <div className="flex items-center gap-3">
-          <div
-            className="
-              flex h-12 w-12 shrink-0 items-center justify-center
-              rounded-full bg-black text-white
-              text-sm font-black uppercase
-            "
-          >
-            {user?.name?.charAt(0) ||
-              user?.email?.charAt(0) ||
-              "U"}
-          </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-500">
+                          My account
+                        </p>
+                        <p className="font-display mt-1 truncate text-lg font-black uppercase tracking-tight">
+                          {user?.name || "Welcome back"}
+                        </p>
+                        {user?.email && (
+                          <p className="mt-0.5 truncate text-[12px] text-neutral-500">{user.email}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
 
-          <div className="min-w-0">
-            <p className="text-[9px] font-black uppercase tracking-[0.22em] text-gray-400">
-              My Account
-            </p>
+                  {/* MENU */}
+                  <div className="p-2">
+                    {[
+                      { to: "/profile", label: "My Account", hint: "Profile, addresses & settings", Icon: User },
+                      { to: "/orders", label: "My Orders", hint: "View and track your orders", Icon: Package },
+                      { to: "/wishlist", label: "Wishlist", hint: "Your saved items", Icon: Heart, count: wishlist.length },
+                      { to: "/trackorder", label: "Track Order", hint: "Check your order status", Icon: Clock },
+                    ].map(({ to, label, hint, Icon, count }) => (
+                      <Link
+                        key={to}
+                        to={to}
+                        className="group/item flex items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[#F4F2EE]"
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F2EE] transition group-hover/item:bg-white">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="flex-1">
+                          <span className="block text-sm font-semibold">{label}</span>
+                          <span className="mt-0.5 block text-[12px] text-neutral-500">{hint}</span>
+                        </span>
+                        {count > 0 && (
+                          <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white">
+                            {count}
+                          </span>
+                        )}
+                        <ChevronRight className="h-4 w-4 text-neutral-400 transition-transform group-hover/item:translate-x-0.5" />
+                      </Link>
+                    ))}
+                  </div>
 
-            <p className="mt-1 truncate text-sm font-bold text-black">
-              {user?.name || "Welcome back"}
-            </p>
+                  {/* LOGOUT */}
+                  <div className="border-t border-neutral-200 p-3">
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="group/logout flex h-12 w-full items-center justify-center gap-2 rounded-full border border-neutral-300 text-[12px] font-bold uppercase tracking-[0.14em] transition hover:border-black hover:bg-black hover:text-white"
+                    >
+                      <LogOut className="h-4 w-4 transition-transform group-hover/logout:-translate-x-0.5" />
+                      Sign out
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* GUEST HEADER */}
+                  <div className="border-b border-neutral-200 px-5 py-5">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-500">Account</p>
+                    <h3 className="font-display mt-2 text-2xl font-black uppercase leading-none tracking-tight">
+                      Welcome to ENDPOINT
+                    </h3>
+                    <p className="mt-2 text-[13px] leading-5 text-neutral-600">
+                      Sign in to access your account and a better shopping experience.
+                    </p>
+                  </div>
 
-            {user?.email && (
-              <p className="mt-0.5 truncate text-[11px] text-gray-500">
-                {user.email}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
+                  {/* GUEST MENU */}
+                  <div className="p-2">
+                    {[
+                      { to: "/trackorder", label: "Track Order", hint: "Check your order status", Icon: Clock },
+                      { to: "/wishlist", label: "Wishlist", hint: "Your saved items", Icon: Heart, count: wishlist.length },
+                    ].map(({ to, label, hint, Icon, count }) => (
+                      <Link
+                        key={to}
+                        to={to}
+                        className="group/item flex items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-[#F4F2EE]"
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F4F2EE] transition group-hover/item:bg-white">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <span className="flex-1">
+                          <span className="block text-sm font-semibold">{label}</span>
+                          <span className="mt-0.5 block text-[12px] text-neutral-500">{hint}</span>
+                        </span>
+                        {count > 0 && (
+                          <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white">
+                            {count}
+                          </span>
+                        )}
+                        <ChevronRight className="h-4 w-4 text-neutral-400 transition-transform group-hover/item:translate-x-0.5" />
+                      </Link>
+                    ))}
+                  </div>
 
-      {/* MENU */}
-
-      <div className="p-2">
-
-        <Link
-          to="/profile"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <User className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              My Account
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              Profile, addresses & settings
-            </p>
-          </div>
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-        <Link
-          to="/orders"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <Package className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              My Orders
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              View and track your orders
-            </p>
-          </div>
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-        <Link
-          to="/wishlist"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <Heart className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              Wishlist
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              Your saved items
-            </p>
-          </div>
-
-          {wishlist.length > 0 && (
-            <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B6FF2E] px-1.5 text-[9px] font-black text-black">
-              {wishlist.length}
-            </span>
-          )}
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-        <Link
-          to="/trackorder"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <Clock className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              Track Order
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              Check your order status
-            </p>
-          </div>
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-      </div>
-
-      {/* LOGOUT */}
-
-      <div className="border-t border-gray-100 p-3">
-        <button
-          onClick={logout}
-          className="
-            group/logout flex h-11 w-full
-            items-center justify-center gap-2
-            rounded-xl
-            bg-gray-100
-            text-[10px]
-            font-black
-            uppercase
-            tracking-[0.18em]
-            text-black
-            transition-all
-            hover:bg-black
-            hover:text-white
-          "
-        >
-          <LogOut className="h-4 w-4 transition-transform group-hover/logout:-translate-x-0.5" />
-          Sign Out
-        </button>
-      </div>
-
-      <div className="pb-3 text-center">
-        <p className="text-[8px] font-medium uppercase tracking-[0.28em] text-gray-300">
-          Premium Fashion · GARRIB
-        </p>
-      </div>
-    </>
-  ) : (
-    <>
-      {/* GUEST HEADER */}
-
-      <div className="border-b border-gray-100 px-5 py-5">
-        <p className="text-[9px] font-black uppercase tracking-[0.25em] text-gray-400">
-          Account
-        </p>
-
-        <h3 className="mt-2 text-xl font-black tracking-tight text-black">
-          Welcome to GARRIB
-        </h3>
-
-        <p className="mt-1 text-[11px] leading-5 text-gray-500">
-          Sign in to access your account
-          <br />
-          and a better shopping experience.
-        </p>
-      </div>
-
-      {/* GUEST MENU */}
-
-      <div className="p-2">
-
-        <Link
-          to="/trackorder"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <Clock className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              Track Order
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              Check your order status
-            </p>
-          </div>
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-        <Link
-          to="/wishlist"
-          className="
-            group/item flex items-center gap-3
-            rounded-xl px-3 py-3
-            transition-colors
-            hover:bg-gray-50
-          "
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100">
-            <Heart className="h-4 w-4 text-black" />
-          </div>
-
-          <div className="flex-1">
-            <p className="text-xs font-bold text-black">
-              Wishlist
-            </p>
-            <p className="mt-0.5 text-[10px] text-gray-400">
-              Your saved items
-            </p>
-          </div>
-
-          {wishlist.length > 0 && (
-            <span className="mr-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#B6FF2E] px-1.5 text-[9px] font-black text-black">
-              {wishlist.length}
-            </span>
-          )}
-
-          <ChevronRight className="h-4 w-4 text-gray-400 transition-transform group-hover/item:translate-x-0.5" />
-        </Link>
-
-      </div>
-
-      {/* LOGIN */}
-
-      <div className="border-t border-gray-100 p-3">
-        <Link
-          to="/login"
-          className="
-            flex h-12 w-full
-            items-center justify-center gap-2
-            rounded-xl
-            bg-black
-            text-[10px]
-            font-black
-            uppercase
-            tracking-[0.2em]
-            text-white
-            transition-all
-            hover:bg-[#B6FF2E]
-            hover:text-black
-          "
-        >
-          Sign In / Create Account
-          <ChevronRight className="h-4 w-4" />
-        </Link>
-      </div>
-
-      <div className="pb-3 text-center">
-        <p className="text-[8px] font-medium uppercase tracking-[0.28em] text-gray-300">
-          Premium Fashion · GARRIB
-        </p>
-      </div>
-    </>
-  )}
-</div>
+                  {/* LOGIN */}
+                  <div className="border-t border-neutral-200 p-3">
+                    <Link
+                      to="/login"
+                      className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-black text-[12px] font-bold uppercase tracking-[0.14em] text-white transition hover:bg-neutral-700"
+                    >
+                      Sign in / Create account
+                      <ChevronRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {/* CART */}
           <Link
             to="/cart"
-
+            aria-label={`Bag${items.length ? `, ${items.length} items` : ""}`}
             className={`
-    relative
-
-    transition-transform
-    duration-300
-
-    ${cartAnimate
-                ? "animate-cartShake"
-                : ""
-              }
-  `}
+              relative flex h-10 w-10 items-center justify-center rounded-full
+              transition hover:bg-[var(--ed-sand)] max-[380px]:h-9 max-[380px]:w-9
+              ${cartAnimate ? "animate-cartShake" : ""}
+            `}
           >
-            <ShoppingCart className="w-5 h-5" />
+            <ShoppingBag className="h-5 w-5" />
 
             {items.length > 0 && (
               <span
                 className={`
-    absolute
-    -top-2
-    -right-2
-
-    bg-black
-    text-white
-
-    text-[10px]
-    font-bold
-
-    rounded-full
-
-    min-w-[20px]
-    h-5
-
-    px-1
-
-    flex items-center justify-center
-
-    transition-all
-    duration-500
-
-    ${cartAnimate
-                    ? "animate-cartShake"
-                    : ""
-                  }
-  `}
+                  absolute right-0 top-0
+                  flex h-[18px] min-w-[18px] items-center justify-center
+                  rounded-full bg-[var(--ed-orange)] px-1
+                  text-[10px] font-bold text-white
+                  ring-2 ring-[var(--ed-cream)]
+                  transition-all duration-500
+                  ${cartAnimate ? "animate-cartShake" : ""}
+                `}
               >
                 {items.length}
               </span>
             )}
           </Link>
         </div>
-        
       </div>
 
-      {/* GLOBAL MEGA MENU */}
+      {/* Blurs the page behind the open mega menu (header stays sharp) */}
       <div
-        onMouseEnter={() =>
-          openMenu("men")
-        }
-        onMouseLeave={closeMenu}
+        aria-hidden="true"
         className={`
-          fixed left-0 top-[74px]
-          w-screen
-          transition-all duration-300 ease-out
-          z-[90]
-h-fit
-          ${activeMenu === "men"
-            ? "opacity-100 visible translate-y-0"
-            : "opacity-0 invisible -translate-y-2 pointer-events-none"
-          }
+          pointer-events-none fixed inset-x-0 top-[96px] z-[89] h-[calc(100vh-96px)]
+          bg-[color-mix(in_srgb,var(--ed-brown)_14%,transparent)] backdrop-blur-[3px]
+          transition-opacity duration-300 ease-out
+          ${activeMenu === "men" ? "opacity-100" : "opacity-0"}
         `}
-      >
-        <div
-          className="
-            bg-gradient-to-b
-            from-gray-50 to-gray-100
-            border-t border-gray-200
-            shadow-2xl
-          "
-        >
-          <div
-            className="
-              max-w-[100vw]
-            
-              mx-auto
-              px-10 pt-10
-            "
-          >
-            <div className="flex gap-8 px-6" >
-              {/* PROMO */}
-              <div
-                className="
-      hidden xl:flex
-      relative shrink-0
-      w-[300px] h-[38vh]
-      overflow-hidden
-      rounded-[2rem]
-      bg-black
-      text-white
-      group
-      
-    "
-              >
-                {/* Background glow */}
-                <div
-                  className="
-        absolute -top-24 -right-24
-        h-64 w-64
-        rounded-full
-        bg-white/10
-        blur-3xl
-        transition-transform duration-700
-        group-hover:scale-125
-      "
-                />
+      />
 
-                <div
-                  className="
-        absolute -bottom-24 -left-24
-        h-64 w-64
-        rounded-full
-        bg-white/10
-        blur-3xl
-        transition-transform duration-700
-        group-hover:scale-125
-      "
-                />
+      {/* GLOBAL MEGA MENU */}
+      <MegaMenu
+        open={activeMenu === "men"}
+        categories={categories}
+        hoverCat={hoverCat}
+        setHoverCat={setHoverCat}
+        onEnter={() => openMenu("men")}
+        onLeave={closeMenu}
+      />
 
-                {/* Content */}
-                <div
-                  className="
-        relative z-10
-        flex h-full
-        flex-col
-        justify-between
-        p-8
-      "
+      {/* MOBILE MENU */}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 xl:hidden">
+            {/* Backdrop */}
+            <motion.div
+              key="backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              onClick={() => setMobileOpen(false)}
+              className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
+            />
+
+            {/* Drawer */}
+            <motion.aside
+              key="drawer"
+              aria-label="Menu"
+              data-lenis-prevent
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ duration: 0.5, ease: [0.76, 0, 0.24, 1] }}
+              className="absolute left-0 top-0 flex h-[100dvh] w-[90vw] max-w-[440px] flex-col bg-[var(--ed-cream)] text-[var(--ed-brown)] shadow-2xl"
+            >
+              {/* Top bar */}
+              <div className="flex items-center justify-between border-b border-neutral-200 px-5 py-4">
+                <Link to="/" onClick={() => setMobileOpen(false)} aria-label="ENDPOINT home" className="block">
+                  <Logo className="h-5 w-auto text-black" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  aria-label="Close menu"
+                  className="flex h-11 w-11 items-center justify-center rounded-full border border-neutral-300 transition hover:border-black hover:bg-black hover:text-white active:scale-95"
                 >
-                  <div>
-                    <span
-                      className="
-            inline-flex
-            rounded-full
-            border border-white/20
-            bg-white/10
-            px-3 py-1.5
-            text-[10px]
-            font-semibold
-            uppercase
-            tracking-[0.2em]
-            backdrop-blur-md
-          "
-                    >
-                      Limited Offer
-                    </span>
-
-                    <h3
-                      className="
-            mt-8
-            text-5xl
-            font-black
-            leading-[0.9]
-            tracking-[-0.04em]
-          "
-                    >
-                      20%
-                      <br />
-                      OFF
-                    </h3>
-
-                    <p className="mt-5 max-w-[210px] text-sm leading-relaxed text-white/60">
-                      Your first order deserves something special.
-                      Enjoy an exclusive discount when you shop with us.
-                    </p>
-                  </div>
-
-                  <Link
-                    to="/app-offer"
-                    className="
-          flex
-          w-full
-          items-center
-          justify-between
-          rounded-full
-          bg-white
-          px-5 py-3.5
-          text-sm
-          font-semibold
-          text-black
-          transition-all duration-300
-          hover:scale-[1.03]
-          hover:bg-neutral-200
-        "
-                  >
-                    <span>Shop the offer</span>
-
-                    <span
-                      className="
-            flex h-8 w-8
-            items-center justify-center
-            rounded-full
-            bg-black
-            text-white
-            transition-transform duration-300
-            group-hover:translate-x-1
-          "
-                    >
-                      →
-                    </span>
-                  </Link>
-                </div>
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
-              {/* CATEGORIES */}
+              <motion.div
+                className="flex-1 space-y-7 overflow-y-auto px-5 py-6"
+                initial="hide"
+                animate="show"
+                variants={{ hide: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.25 } } }}
+              >
+                {/* Greeting / account */}
+                <motion.div variants={drawerItem}>
+                  {user ? (
+                    <Link
+                      to="/profile"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex items-center gap-3 rounded-3xl bg-[#F4F2EE] p-3 transition hover:bg-[#ECE9E3]"
+                    >
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black text-lg font-black uppercase text-white">
+                        {user.avatar ? (
+                          <img src={user.avatar} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          (user.name || user.email || "?").charAt(0)
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
+                          Welcome back
+                        </span>
+                        <span className="block truncate text-base font-bold">{user.name || user.email}</span>
+                      </span>
+                      <ChevronRight className="h-5 w-5 text-neutral-500" />
+                    </Link>
+                  ) : (
+                    <div className="rounded-3xl bg-[#F4F2EE] p-4">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-neutral-500">
+                        Welcome to ENDPOINT
+                      </p>
+                      <p className="mt-1 text-sm text-neutral-700">Sign in for orders, wishlist and faster checkout.</p>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <Link
+                          to="/login"
+                          onClick={() => setMobileOpen(false)}
+                          className="flex h-12 items-center justify-center rounded-full bg-black text-xs font-bold uppercase tracking-[0.15em] text-white transition hover:bg-neutral-700"
+                        >
+                          Log in
+                        </Link>
+                        <Link
+                          to="/register"
+                          onClick={() => setMobileOpen(false)}
+                          className="flex h-12 items-center justify-center rounded-full border border-black text-xs font-bold uppercase tracking-[0.15em] transition hover:bg-black hover:text-white"
+                        >
+                          Sign up
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </motion.div>
 
-<div className="relative min-w-0 flex-1">
+                {/* Main navigation (big type) */}
+                <motion.nav variants={drawerItem}>
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.25em] text-neutral-500">Shop</p>
+                  <ul className="divide-y divide-neutral-200 border-y border-neutral-200">
+                    {navItems
+                      .filter((item) => item.id !== "create-bundle")
+                      .map((item, index) => {
+                        const active =
+                          item.url === "/"
+                            ? location.pathname === "/"
+                            : location.pathname.startsWith(item.url);
 
-  {/* CATEGORY SCROLL AREA */}
-  <div
-    ref={categoryScrollRef}
-    className="
-      overflow-x-auto
-      scrollbar-hide
-      pr-2
-    "
-  >
-    <div className="flex min-w-max gap-5 pb-6">
+                        return (
+                          <li key={item.id}>
+                            <Link
+                              to={item.url || "#"}
+                              onClick={() => setMobileOpen(false)}
+                              className="group flex items-center gap-4 py-3.5"
+                            >
+                              <span className="w-6 text-[11px] font-bold tabular-nums text-neutral-400">
+                                {String(index + 1).padStart(2, "0")}
+                              </span>
+                              <span
+                                className={`font-display min-w-0 flex-1 text-[24px] font-black uppercase leading-none tracking-[-0.03em] min-[380px]:text-[30px] transition-transform duration-300 group-hover:translate-x-1 ${
+                                  active ? "text-black" : "text-neutral-700"
+                                }`}
+                              >
+                                {item.title}
+                              </span>
+                              {active ? (
+                                <span className="h-2 w-2 rounded-full bg-black" />
+                              ) : (
+                                <ArrowRight className="h-5 w-5 text-neutral-300 transition group-hover:text-black" />
+                              )}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                </motion.nav>
+
+                {/* Create bundle promo */}
+                <motion.div variants={drawerItem}>
+                  <Link
+                    to="/build-your-look"
+                    onClick={() => setMobileOpen(false)}
+                    className="group relative block overflow-hidden rounded-3xl bg-black p-5 text-white"
+                  >
+                    <span className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-white/10 transition-transform duration-500 group-hover:scale-125" />
+                    <span className="absolute -bottom-10 right-10 h-24 w-24 rounded-full bg-white/5" />
+                    <span className="relative inline-flex rounded-full bg-white px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-black">
+                      New
+                    </span>
+                    <span className="font-display relative mt-3 block text-3xl font-black uppercase leading-none tracking-tight">
+                      Create bundle
+                    </span>
+                    <span className="relative mt-2 flex items-center justify-between text-sm text-white/70">
+                      Pick 2. Save 10%.
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-black transition-transform group-hover:translate-x-1">
+                        <ChevronRight className="h-5 w-5" />
+                      </span>
+                    </span>
+                  </Link>
+                </motion.div>
+
+                {/* Categories */}
+                {categories.length > 0 && (
+                  <motion.div variants={drawerItem}>
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.25em] text-neutral-500">
+                      Shop by category
+                    </p>
+                    <div className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1 scrollbar-hide">
+                      {categories.map((category) => (
+                        <Link
+                          key={category._id}
+                          to={`/products?category=${category.slug}`}
+                          onClick={() => setMobileOpen(false)}
+                          className="relative h-32 w-[104px] shrink-0 overflow-hidden rounded-2xl bg-neutral-200"
+                        >
+                          {category.photo && (
+                            <img
+                              src={category.photo}
+                              alt=""
+                              loading="lazy"
+                              className="absolute inset-0 h-full w-full object-cover"
+                            />
+                          )}
+                          <span className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-transparent" />
+                          <span className="absolute inset-x-2.5 bottom-2.5 line-clamp-2 text-[12px] font-bold uppercase leading-tight tracking-wide text-white">
+                            {category.name}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+
+                {/* Quick links */}
+                <motion.div variants={drawerItem} className="grid grid-cols-2 gap-2">
+                  {[
+                    { to: "/wishlist", label: "Wishlist", Icon: Heart, count: wishlist.length },
+                    { to: "/orders", label: "My Orders", Icon: Package },
+                    { to: "/trackorder", label: "Track Order", Icon: Clock },
+                    { to: user ? "/profile" : "/login", label: "Profile", Icon: User },
+                  ].map(({ to, label, Icon, count }) => (
+                    <Link
+                      key={label}
+                      to={to}
+                      onClick={() => setMobileOpen(false)}
+                      className="relative flex flex-col gap-3 rounded-3xl border border-neutral-200 p-4 transition hover:border-black"
+                    >
+                      <Icon className="h-5 w-5" />
+                      <span className="text-xs font-bold uppercase tracking-[0.12em]">{label}</span>
+                      {count > 0 && (
+                        <span className="absolute right-3 top-3 flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-black px-1 text-[10px] font-bold text-white">
+                          {count}
+                        </span>
+                      )}
+                    </Link>
+                  ))}
+                </motion.div>
+              </motion.div>
+
+              {/* Footer */}
+              <div className="border-t border-neutral-200 px-5 pb-[max(env(safe-area-inset-bottom),16px)] pt-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-600">
+                  <div className="flex gap-5">
+                    <Link to="/contact" onClick={() => setMobileOpen(false)} className="hover:text-black">
+                      Help
+                    </Link>
+                    <Link to="/about" onClick={() => setMobileOpen(false)} className="hover:text-black">
+                      About
+                    </Link>
+                  </div>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        logout();
+                      }}
+                      className="flex items-center gap-1.5 text-neutral-600 hover:text-black"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Log out
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* SEARCH OVERLAY */}
+      <div
+        className={`
+          absolute left-0 top-full z-[999] w-full
+          overflow-hidden border-t border-[color-mix(in_srgb,var(--ed-brown)_20%,transparent)] bg-[var(--ed-cream)] text-[var(--ed-brown)]
+          transition-all duration-500 ease-out
+          ${searchOpen
+            ? "h-[calc(100dvh-92px)] opacity-100 md:h-[calc(100dvh-96px)]"
+            : "pointer-events-none h-0 opacity-0"
+          }
+        `}
+        data-lenis-prevent
+      >
+        {/* SEARCH BAR */}
+        <div className="mx-auto flex h-[84px] max-w-[1500px] items-center gap-3 border-b border-[color-mix(in_srgb,var(--ed-brown)_20%,transparent)] px-5 md:h-[104px] md:gap-5 md:px-10">
+          <Search className="h-6 w-6 shrink-0 text-[var(--ed-orange)] md:h-7 md:w-7" />
+
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            tabIndex={searchOpen ? 0 : -1}
+            aria-label="Search products"
+            placeholder="Search products, categories..."
+            className="ed-display h-full min-w-0 flex-1 border-0 bg-transparent shadow-none text-[clamp(22px,3.8vw,52px)] text-[var(--ed-brown)] placeholder:text-[color-mix(in_srgb,var(--ed-brown)_30%,transparent)] focus:border-transparent focus:outline-none"
+          />
+
+          {/* RESET BUTTON */}
+          {query.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                searchInputRef.current?.focus();
+              }}
+              className="ed-mono shrink-0 border border-[var(--ed-brown)] px-4 py-2 text-[11px] font-bold uppercase transition hover:bg-[var(--ed-brown)] hover:text-[var(--ed-cream)]"
+            >
+              Clear
+            </button>
+          )}
+
+          {/* CLOSE SEARCH */}
+          <button
+            type="button"
+            aria-label="Close search"
+            tabIndex={searchOpen ? 0 : -1}
+            onClick={closeSearch}
+            className="flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--ed-orange)] text-white transition duration-300 hover:rotate-90 hover:bg-[var(--ed-brown)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* BODY */}
+        <div className="search-scroll h-[calc(100%-84px)] overflow-y-auto md:h-[calc(100%-104px)]">
+          <div className="mx-auto max-w-[1500px] px-5 pb-32 pt-8 md:px-10 md:pt-10">
+            {trimmedQuery.length < 2 && (
+              <div>
+                <p className="ed-eyebrow mb-4">
+                  [ {categories.length ? "Popular categories" : "Start typing to search"} ]
+                </p>
+                <div className="flex flex-wrap gap-2.5">
                   {categories.map((category) => (
                     <Link
                       key={category._id}
                       to={`/products?category=${category.slug}`}
-                      className="
-            group
-            relative
-            w-[260px]
-            shrink-0
-            overflow-hidden
-            rounded-[2rem]
-            bg-neutral-100
-            shadow-sm
-            transition-all
-            duration-500
-            hover:-translate-y-1
-            hover:shadow-2xl
-          "
+                      onClick={handleSearchResult}
+                      className="ed-mono inline-flex h-12 items-center border border-[var(--ed-brown)] px-6 text-[12px] font-bold uppercase transition hover:bg-[var(--ed-brown)] hover:text-[var(--ed-cream)]"
                     >
-                      {/* IMAGE */}
-                      <div className="relative h-[350px] overflow-hidden">
-                        <img
-                          src={
-                            category.photo ||
-                            `https://via.placeholder.com/300x400?text=${encodeURIComponent(
-                              category.name
-                            )}`
-                          }
-                          alt={category.name}
-                          loading="lazy"
-                          className="
-                h-full
-                w-full
-                object-cover
-                transition-transform
-                duration-700
-                ease-out
-                group-hover:scale-105
-              "
-                        />
-
-                        {/* Overlay */}
-                        <div
-                          className="
-                absolute inset-0
-                bg-gradient-to-t
-                from-black/80
-                via-black/10
-                to-transparent
-              "
-                        />
-
-                        {/* Top label */}
-                        <div className="absolute left-5 top-5">
-                          <span
-                            className="
-                  rounded-full
-                  border border-white/30
-                  bg-black/20
-                  px-3 py-1.5
-                  text-[10px]
-                  font-semibold
-                  uppercase
-                  tracking-[0.2em]
-                  text-white
-                  backdrop-blur-md
-                "
-                          >
-                            Collection
-                          </span>
-                        </div>
-
-                        {/* Bottom content */}
-                        <div className="absolute bottom-0 left-0 right-0 p-5">
-                          <div className="flex items-end justify-between gap-4">
-                            <div className="min-w-0">
-                              <p className="mb-1 text-[10px] uppercase tracking-[0.25em] text-white/60">
-                                Explore
-                              </p>
-
-                              <h4 className="truncate text-2xl font-bold tracking-tight text-white">
-                                {category.name}
-                              </h4>
-                            </div>
-
-                            <div
-                              className="
-                    flex h-11 w-11
-                    shrink-0
-                    items-center justify-center
-                    rounded-full
-                    bg-white
-                    text-lg
-                    text-black
-                    transition-all
-                    duration-300
-                    group-hover:translate-x-1
-                    group-hover:scale-105
-                  "
-                            >
-                              →
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                      {category.name}
                     </Link>
-                       ))}
+                  ))}
+                  <Link
+                    to="/products?onSale=true"
+                    onClick={handleSearchResult}
+                    className="ed-mono ed-cut-tr inline-flex h-12 items-center bg-[var(--ed-orange)] px-7 text-[12px] font-bold uppercase text-white transition hover:bg-[var(--ed-brown)]"
+                  >
+                    Sale
+                  </Link>
                 </div>
               </div>
-
-      {/* LEFT SCROLL FADE */}
-{categoryScrollState.left && (
-  <button
-    type="button"
-    onClick={() => {
-      categoryScrollRef.current?.scrollBy({
-        left: -285,
-        behavior: "smooth",
-      });
-    }}
-    className="
-      absolute
-      left-0
-      top-0
-      z-30
-      flex
-      h-[350px]
-      w-[72px]
-      items-center
-      justify-center
-      bg-gradient-to-r
-      from-white
-      via-white/90
-      to-white/0
-      text-black
-      transition-all
-      duration-300
-      hover:w-[84px]
-    "
-    aria-label="Previous categories"
-  >
-    <span
-      className="
-        flex
-        h-12
-        w-12
-        items-center
-        justify-center
-        rounded-full
-        bg-white/80
-        shadow-[0_8px_30px_rgba(0,0,0,0.12)]
-        backdrop-blur-md
-        transition-all
-        duration-300
-        hover:scale-110
-        hover:bg-black
-        hover:text-white
-        active:scale-95
-      "
-    >
-      <ChevronLeft
-        className="h-5 w-5"
-        strokeWidth={2}
-      />
-    </span>
-  </button>
-)}
-
-
-{/* RIGHT SCROLL FADE */}
-{categoryScrollState.right && (
-  <button
-    type="button"
-    onClick={() => {
-      categoryScrollRef.current?.scrollBy({
-        left: 285,
-        behavior: "smooth",
-      });
-    }}
-    className="
-      absolute
-      right-0
-      top-0
-      z-30
-      flex
-      h-[350px]
-      w-[72px]
-      items-center
-      justify-center
-      bg-gradient-to-l
-      from-white
-      via-white/90
-      to-white/0
-      text-black
-      transition-all
-      duration-300
-      hover:w-[84px]
-    "
-    aria-label="Next categories"
-  >
-    <span
-      className="
-        flex
-        h-12
-        w-12
-        items-center
-        justify-center
-        rounded-full
-        bg-white/80
-        shadow-[0_8px_30px_rgba(0,0,0,0.12)]
-        backdrop-blur-md
-        transition-all
-        duration-300
-        hover:scale-110
-        hover:bg-black
-        hover:text-white
-        active:scale-95
-      "
-    >
-      <ChevronRight
-        className="h-5 w-5"
-        strokeWidth={2}
-      />
-    </span>
-  </button>
-)}
-
-            </div>
-          </div>
-        </div>
-      </div>
-</div>
-
-      {/* Mobile Menu */}
-      <div
-        className={`fixed inset-0 z-50 xl:hidden transition-all duration-300 ${mobileOpen ? "visible" : "invisible"
-          }`}
-      >
-        {/* Backdrop */}
-        <div
-          onClick={() => setMobileOpen(false)}
-          className={`absolute inset-0 bg-black/40 transition-opacity duration-300 ${mobileOpen ? "opacity-100" : "opacity-0"
-            }`}
-        />
-
-        {/* Drawer */}
-        <div
-          className={`absolute left-0 top-0 h-[100vh]    w-[86vw]
-    max-w-[420px] bg-white shadow-2xl flex flex-col
-transform transition-transform  duration-500 
-ease-\[cubic-bezier\(.76\,0\,.24\,1\)\]
-${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
-        >
-          {/* Header row */}
-          <div className="flex items-center justify-between mb-6 px-4 pt-5 pb-3 border-b border-gray-200">
-            <Link
-              to="/"
-              className="text-lg font-semibold tracking-[0.25em] uppercase"
-              onClick={() => setMobileOpen(false)}
-            >
-              GARRIB
-            </Link>
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="p-1.5 rounded-full border border-gray-200 hover:bg-gray-100 active:scale-95 transition"
-            >
-              <span className="block text-sm font-semibold">×</span>
-            </button>
-          </div>
-
-          {/* Scrollable content */}
-          <div className="flex-1 overflow-y-auto px-4 pb-6">
-            {/* Main nav */}
-            <nav>
-              <ul className="space-y-2">
-                {navItems.map((item) => (
-                  <li key={item.title}>
-                    <Link
-                      to={item.url || "#"}
-                      onClick={() => setMobileOpen(false)}
-                      className="flex items-center justify-between px-2 py-2.5 rounded-lg text-sm font-semibold tracking-wide uppercase
-                      hover:bg-black hover:text-white transition-colors"
-                    >
-                      {item.title}
-                      {item.badge && (
-                        <span className="rounded-full bg-black px-2 py-0.5 text-[10px] font-bold tracking-[0.15em] text-white">
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                ))}
-
-                <li className="pt-2">
-                  <Link
-                    to="/wishlist"
-                    onClick={() => setMobileOpen(false)}
-                    className="flex items-center justify-between px-2 py-2.5 rounded-lg text-sm font-semibold tracking-wide uppercase hover:bg-black hover:text-white transition-colors"
-                  >
-                    Wishlist
-
-                    {wishlist.length > 0 && (
-                      <span className="bg-green-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
-                        {wishlist.length}
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              </ul>
-            </nav>
-
-            {/* Divider */}
-            <div className="my-5 h-px bg-gray-200" />
-
-            {/* Account section (optional, assumes `user` & `logout` exist in Header) */}
-            <div className="space-y-2">
-              {user ? (
-                <>
-                  <p className="px-2 text-xs uppercase tracking-[0.2em] text-gray-400">
-                    Account
-                  </p>
-                  <Link
-                    to="/profile"
-                    onClick={() => setMobileOpen(false)}
-                    className="block px-2 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-100"
-                  >
-                    My Profile
-                  </Link>
-                  <Link
-                    to="/trackorder"
-                    onClick={() => setMobileOpen(false)}
-                    className="block px-2 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-100"
-                  >
-                    Track Order
-                  </Link>
-                  <button
-                    onClick={() => {
-                      logout();
-                      setMobileOpen(false);
-                    }}
-                    className="w-full text-left px-2 py-2.5 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50"
-                  >
-                    Logout
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p className="px-2 text-xs uppercase tracking-[0.2em] text-gray-400">
-                    Account
-                  </p>
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="block px-2 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-100"
-                  >
-                    Log In
-                  </Link>
-                  <Link
-                    to="/register"
-                    onClick={() => setMobileOpen(false)}
-                    className="block px-2 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-100"
-                  >
-                    Sign Up
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-
-
-
-
-      {/* Search Overlay */}
-
-      <div
-        className={`
-    absolute
-    left-0
-    top-[74px]
-
-    w-full
-
-    bg-white
-
-    border-t border-gray-200
-    border-b border-gray-200
-
-    z-[999]
-h-[100vh]
-   overflow-hidden
-max-h-[100vh]
-
-    transition-all duration-500 ease-out
-
-    ${searchOpen
-            ? "max-h-[1000px] opacity-100"
-            : "max-h-0 opacity-0 pointer-events-none"
-          }
-  `}
-        data-lenis-prevent
-      >
-
-        {/* SEARCH BAR */}
-        <div
-          className="
-      h-[86px]
-
-      px-6
-      md:px-10
-
-      flex items-center
-
-      border-b border-gray-100
-    "
-        >
-
-          <div
-            className="
-        flex items-center
-        gap-4
-
-        w-full
-      "
-          >
-
-            <Search
-              className="
-    w-5 h-5
-    text-gray-400
-  "
-            />
-
-            <input
-              type="text"
-
-              value={query}
-
-              onChange={(e) =>
-                setQuery(e.target.value)
-              }
-
-              placeholder="Search for a Product, Category..."
-
-              autoFocus
-
-              className="
-    flex-1
-
-    h-full
-
-    text-[12px]
-    md:text-[15px]
-
-    font-light
-bg-transparent  focus:border-transparent focus:outline-none 
-    placeholder:text-gray-400
-  "
-            />
-
-            {/* RESET BUTTON */}
-            {query.length > 0 && (
-
-              <button
-                onClick={() => {
-                  setQuery("");
-                  setResults([]);
-                }}
-
-                className="
-    p-3
-
-      flex items-center
-      justify-center
-
-      rounded-lg
-
-      hover:bg-gray-100
-
-      transition
-    "
-              >
-                Reset
-              </button>
-
             )}
 
-            {/* CLOSE SEARCH */}
-            <button
-              onClick={() =>
-                setSearchOpen(false)
-              }
+            {loading && results.length === 0 && (
+              <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 md:gap-x-6 lg:grid-cols-5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="animate-pulse">
+                    <div className="ed-cut-tr aspect-[3/4] bg-[var(--ed-sand)]" />
+                    <div className="mt-4 h-3.5 w-3/4 bg-[var(--ed-sand)]" />
+                    <div className="mt-2 h-3.5 w-1/3 bg-[var(--ed-sand)]" />
+                  </div>
+                ))}
+              </div>
+            )}
 
-              className="
-    flex items-center justify-center
+            {trimmedQuery.length >= 2 && !loading && results.length === 0 && (
+              <div className="py-10 text-center md:py-16">
+                <p className="ed-display text-[clamp(36px,6vw,84px)]">
+                  No results
+                </p>
+                <p className="ed-mono ed-muted mx-auto mt-4 max-w-md text-[12px] leading-[1.8]">
+                  Nothing matched “{trimmedQuery}”. Try another word or browse a category.
+                </p>
+                <Link
+                  to="/products"
+                  onClick={handleSearchResult}
+                  className="ed-btn mt-7"
+                >
+                  Browse all products
+                </Link>
+              </div>
+            )}
 
-    w-10 h-10
+            {/* RESULTS */}
+            {results.length > 0 && (
+              <div>
+                <div className="mb-8 flex items-end justify-between gap-4">
+                  <h3 className="ed-display text-[clamp(30px,4vw,60px)]">
+                    Products
+                  </h3>
 
-    hover:rotate-90
+                  <Link
+                    to={`/search?q=${encodeURIComponent(query)}`}
+                    onClick={() => setSearchOpen(false)}
+                    className="group ed-mono flex items-center gap-3 text-[12px] font-bold uppercase"
+                  >
+                    View all
+                    <span className="flex h-7 w-7 items-center justify-center bg-[var(--ed-orange)] text-white transition-transform duration-500 group-hover:rotate-45">
+                      <ArrowRight className="h-3.5 w-3.5 -rotate-45" />
+                    </span>
+                  </Link>
+                </div>
 
-    transition-transform duration-300
-  "
-            >
-              <X className="w-7 h-7" />
-            </button>
-
+                <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 lg:grid-cols-5">
+                  {results.map((p) => (
+                    <SearchCard
+                      key={p.publicId || p._id}
+                      p={p}
+                      onNavigate={() => setSearchOpen(false)}
+                      onQuickView={() => setQuickViewProduct(p)}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-
         </div>
 
-
-
-        {/* RESULTS */}
-        {results.length > 0 && (
-
-          <div
-            className="
-      px-6
-      md:px-10
-      py-10
-
-      overflow-y-auto
-
-      max-h-[calc(100vh-70px)]
-
-      search-scroll
-    "
-          >
-
-            {/* TITLE */}
-            <div
-              className="
-          flex items-center
-          justify-between
-
-          mb-8
-        "
-            >
-
-              <h3
-                className="
-            text-2xl
-            md:text-3xl
-
-            font-bold
-            tracking-tight
-          "
-              >
-                Products
-              </h3>
-
-              <Link
-                to={`/search?q=${encodeURIComponent(query)}`}
-
-                onClick={() =>
-                  setSearchOpen(false)
-                }
-
-                className="
-            text-sm
-            font-medium
-
-            hover:underline
-          "
-              >
-                View all
-              </Link>
-
-            </div>
-
-            {/* GRID */}
-            <div
-              className="
-          grid
-pb-32
-          grid-cols-2
-          md:grid-cols-3
-          lg:grid-cols-5
-
-          gap-6
-        "
-            >
-
-              {results.map((p) => {
-                const inventory = p.inventory || {};
-
-                const stockEntries = Object.entries(
-                  inventory.stock || inventory
-                );
-
-                const totalStock = stockEntries.reduce(
-                  (total, [, qty]) =>
-                    total + Math.max(0, Number(qty) || 0),
-                  0
-                );
-
-                const isTracked = true;
-
-                const reserved = Number(
-                  inventory.reserved || 0
-                );
-
-                const availableStock = Math.max(
-                  0,
-                  totalStock - reserved
-                );
-
-                const isOutOfStock =
-                  isTracked &&
-                  availableStock <= 0;
-
-                const isLowStock =
-                  isTracked &&
-                  availableStock > 0 &&
-                  availableStock <= 3;
-
-                const salePrice = Number(p.price) || 0;
-
-                const originalPrice = p.onSale
-                  ? Math.round(salePrice / 0.7)
-                  : null;
-
-                return (
-                  <Link
-                    key={p.publicId}
-                    to={`/product/${p.publicId}`}
-                    onClick={() => setSearchOpen(false)}
-                    className="group relative flex flex-col"
-                  >
-                    {/* IMAGE */}
-                    <div
-                      className={`
-          relative
-          aspect-[3/4]
-          overflow-hidden
-          rounded-[3px]
-          bg-neutral-100
-        `}
-                    >
-                      <img
-                        src={
-                          p.images?.[0] ||
-                          p.mainImage ||
-                          "/placeholder.png"
-                        }
-                        alt={p.title || "Product"}
-                        loading="lazy"
-                        className={`
-            h-full
-            w-full
-            object-cover
-            transition-transform
-            duration-700
-            ease-out
-            group-hover:scale-[1.04]
-            ${isOutOfStock
-                            ? "opacity-60 grayscale-[20%]"
-                            : ""
-                          }
-          `}
-                        onError={(e) => {
-                          e.currentTarget.src =
-                            "/placeholder.png";
-                        }}
-                      />
-
-                      {/* SALE */}
-                      {p.onSale && !isOutOfStock && (
-                        <span
-                          className="
-              absolute
-              left-3
-              top-3
-              rounded-full
-              bg-black
-              px-3
-              py-1.5
-              text-[9px]
-              font-bold
-              uppercase
-              tracking-[0.18em]
-              text-white
-            "
-                        >
-                          Sale
-                        </span>
-                      )}
-
-                      {/* OUT OF STOCK */}
-                      {isOutOfStock && (
-                        <div
-                          className="
-              absolute
-              inset-x-0
-              bottom-0
-              bg-black/85
-              px-3
-              py-3
-              text-center
-              backdrop-blur-sm
-            "
-                        >
-                          <span
-                            className="
-                text-[9px]
-                font-bold
-                uppercase
-                tracking-[0.2em]
-                text-white
-              "
-                          >
-                            Out of stock
-                          </span>
-                        </div>
-                      )}
-
-                      {/* LOW STOCK */}
-                      {/* {!isOutOfStock &&
-          isLowStock && (
-            <span
-              className="
-                absolute
-                bottom-3
-                left-3
-                rounded-full
-                bg-white/95
-                px-3
-                py-1.5
-                text-[9px]
-                font-bold
-                uppercase
-                tracking-[0.15em]
-                text-black
-                shadow-sm
-                backdrop-blur-md
-              "
-            >
-              Only {availableStock} left
-            </span>
-          )} */}
-
-                      {/* QUICK VIEW */}
-                      {!isOutOfStock && (
-                        <div
-                          className="
-              absolute
-              bottom-4
-              left-1/2
-              -translate-x-1/2
-              translate-y-3
-              opacity-0
-              transition-all
-              duration-500
-              group-hover:translate-y-0
-              group-hover:opacity-100
-            "
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              setQuickViewProduct(p);
-                            }}
-                            className="
-    whitespace-nowrap
-    bg-white/95
-    backdrop-blur-md
-    text-[11px]
-    font-semibold
-    tracking-[0.18em]
-    uppercase
-    px-5
-    py-3
-    rounded-full
-    shadow-lg
-    hover:bg-black
-    hover:text-white
-    transition
-  "
-                          >
-                            Quick View
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* INFO */}
-                    <div className="mt-4 space-y-1.5">
-                      {/* TITLE */}
-                      <h4
-                        className="
-            line-clamp-1
-            text-[14px]
-            font-medium
-            tracking-tight
-            text-black/90
-            transition-colors
-            duration-300
-            group-hover:text-black
-          "
-                      >
-                        {p.title}
-                      </h4>
-
-                      {/* CATEGORY */}
-                      {p.category?.name && (
-                        <p
-                          className="
-              text-[9px]
-              font-semibold
-              uppercase
-              tracking-[0.2em]
-              text-neutral-400
-            "
-                        >
-                          {p.category.name}
-                        </p>
-                      )}
-
-                      {/* PRICE */}
-                      <div className="flex items-center gap-2 pt-1">
-                        <span
-                          className="
-              text-[14px]
-              font-bold
-              tracking-tight
-              text-black
-            "
-                        >
-                          ₹{" "}
-                          {salePrice.toLocaleString("en-IN")}
-                        </span>
-
-                        {p.onSale &&
-                          originalPrice && (
-                            <span
-                              className="
-                  text-[11px]
-                  text-neutral-400
-                  line-through
-                "
-                            >
-                              ₹{" "}
-                              {originalPrice.toLocaleString(
-                                "en-IN"
-                              )}
-                            </span>
-                          )}
-
-                        {p.onSale && (
-                          <span
-                            className="
-                text-[9px]
-                font-bold
-                uppercase
-                tracking-wider
-                text-red-500
-              "
-                          >
-                            30% off
-                          </span>
-                        )}
-                      </div>
-
-                      {/* INVENTORY */}
-                      {!isOutOfStock &&
-                        isTracked && (
-                          <div className="flex items-center gap-2 pt-1">
-                            <span
-                              className={`
-                  h-1.5
-                  w-1.5
-                  rounded-full
-                  ${isLowStock
-                                  ? "bg-red-500"
-                                  : "bg-black"
-                                }
-                `}
-                            />
-
-                            <span
-                              className={`
-                  text-[9px]
-                  font-semibold
-                  uppercase
-                  tracking-[0.16em]
-                  ${isLowStock
-                                  ? "text-red-500"
-                                  : "text-neutral-400"
-                                }
-                `}
-                            >
-                              {isLowStock
-                                ? `Only ${availableStock} available`
-                                : "In stock"}
-                            </span>
-                          </div>
-                        )}
-
-                      {!isTracked && (
-                        <div className="flex items-center gap-2 pt-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-black" />
-
-                          <span
-                            className="
-                text-[9px]
-                font-semibold
-                uppercase
-                tracking-[0.16em]
-                text-neutral-400
-              "
-                          >
-                            Available
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </Link>
-                );
-              })}
-
-            </div>
-
-          </div>
-
-        )}
-        {quickViewProduct && (
-          <QuickViewModal
-            product={quickViewProduct}
-            onClose={() =>
-              setQuickViewProduct(null)
-            }
-          />
-        )}
-
+        {/* Portal: the header's backdrop-blur makes it the containing block for position:fixed children, which
+            would squash and clip the modal inside the header box. */}
+        {quickViewProduct &&
+          createPortal(
+            <QuickViewModal
+              product={quickViewProduct}
+              onClose={() =>
+                setQuickViewProduct(null)
+              }
+            />,
+            document.body
+          )}
       </div>
-
     </header>
   );
 }
 
+const drawerItem = {
+  hide: { opacity: 0, x: -24 },
+  show: { opacity: 1, x: 0, transition: { duration: 0.55, ease: [0.16, 1, 0.3, 1] } },
+};
 
+// One search result. The stock maths is the same as before.
+function SearchCard({ p, onNavigate, onQuickView }) {
+  const inventory = p.inventory || {};
+
+  const stockEntries = Object.entries(inventory.stock || inventory);
+
+  const totalStock = stockEntries.reduce(
+    (total, [, qty]) => total + Math.max(0, Number(qty) || 0),
+    0
+  );
+
+  const isTracked = true;
+
+  const reserved = Number(inventory.reserved || 0);
+
+  const availableStock = Math.max(0, totalStock - reserved);
+
+  const isOutOfStock = isTracked && availableStock <= 0;
+
+  const isLowStock = isTracked && availableStock > 0 && availableStock <= 3;
+
+  const salePrice = Number(p.price) || 0;
+  // Real compare-at price only (no made-up "30% off").
+  const originalPrice = Number(p.oldPrice) > salePrice ? Number(p.oldPrice) : null;
+  const percentOff = originalPrice
+    ? Math.round(((originalPrice - salePrice) / originalPrice) * 100)
+    : 0;
+
+  return (
+    <Link
+      to={`/product/${p.publicId}`}
+      onClick={onNavigate}
+      className="group relative flex flex-col"
+    >
+      {/* IMAGE */}
+      <div className="ed-cut-tr relative isolate aspect-[3/4] overflow-hidden bg-[var(--ed-tan)]">
+        <img
+          src={p.images?.[0] || p.mainImage || "/placeholder.png"}
+          alt={p.title || "Product"}
+          loading="lazy"
+          className={`ed-tint h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-[1.05] ${
+            isOutOfStock ? "opacity-60 grayscale-[20%]" : ""
+          }`}
+          onError={(e) => {
+            e.currentTarget.src = "/placeholder.png";
+          }}
+        />
+
+        {/* SALE */}
+        {p.onSale && !isOutOfStock && (
+          <span className="ed-mono absolute left-3 top-3 bg-[var(--ed-orange)] px-2.5 py-1 text-[10px] font-bold uppercase text-white">
+            Sale
+          </span>
+        )}
+
+        {/* OUT OF STOCK */}
+        {isOutOfStock && (
+          <div className="absolute inset-x-0 bottom-0 bg-[var(--ed-brown)] px-3 py-3 text-center">
+            <span className="ed-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--ed-cream)]">Out of stock</span>
+          </div>
+        )}
+
+        {/* QUICK VIEW */}
+        {!isOutOfStock && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 transition-all duration-500 [@media(hover:hover)]:translate-y-3 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onQuickView();
+              }}
+              className="ed-btn-dark h-10 whitespace-nowrap px-5 text-[11px]"
+            >
+              Quick view
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* INFO */}
+      <div className="mt-4 space-y-1.5">
+        <h4 className="ed-display line-clamp-1 text-[clamp(16px,1.4vw,20px)] leading-[1.05] transition-colors duration-300 group-hover:text-[var(--ed-orange)]">{p.title}</h4>
+
+        {p.category?.name && (
+          <p className="ed-eyebrow ed-muted text-[10px]">
+            {p.category.name}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+          <span className="ed-mono text-[13px] font-bold">₹ {salePrice.toLocaleString("en-IN")}</span>
+
+          {originalPrice && (
+            <span className="ed-mono ed-muted text-[11px] line-through">
+              ₹ {originalPrice.toLocaleString("en-IN")}
+            </span>
+          )}
+
+          {percentOff > 0 && (
+            <span className="ed-mono bg-[var(--ed-orange)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">{percentOff}% off</span>
+          )}
+        </div>
+
+        {/* INVENTORY */}
+        {!isOutOfStock && isTracked && (
+          <div className="flex items-center gap-2">
+            <span className={`h-1.5 w-1.5 rounded-full ${isLowStock ? "bg-[var(--ed-orange)]" : "bg-[var(--ed-brown)]"}`} />
+            <span
+              className={`ed-mono text-[10px] font-bold uppercase tracking-[0.06em] ${
+                isLowStock ? "text-[var(--ed-orange)]" : "ed-muted"
+              }`}
+            >
+              {isLowStock ? `Only ${availableStock} available` : "In stock"}
+            </span>
+          </div>
+        )}
+      </div>
+    </Link>
+  );
+}

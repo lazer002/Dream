@@ -10,6 +10,7 @@ import { getNextOrderSeq } from "../models/Counter.js";
 import { sendOrderEmail  } from "../utils/sendEmail.js";
 import { requireAuth ,optionalAuth} from "../middleware/auth.js";
 import { orderLimiter, emailActionLimiter, paymentCheckLimiter } from "../middleware/rateLimit.js";
+import { evaluateCoupon } from "../utils/coupons.js";
 import { email as validEmail, quantity as validQuantity, str } from "../utils/validate.js";
 import {Product} from "../models/Product.js";
 import { Bundle } from "../models/Bundle.js";
@@ -317,8 +318,29 @@ const taxAmount = 0;
 // COD handling fee (set COD_FEE in .env; the clients must show the server total).
 const codFee = paymentMethod === "cod" ? Math.max(0, Number(process.env.COD_FEE || 0)) : 0;
 
+// Discount code: checked and calculated here with server prices (web + app).
+let couponDiscount = 0;
+let appliedCode = "";
+
+if (discountCode) {
+  const coupon = await evaluateCoupon({
+    code: discountCode,
+    subtotal: calculatedSubtotal,
+    userId,
+    email: userId ? req.user.email || contactEmail : contactEmail,
+  });
+
+  if (!coupon.ok) {
+    return res.status(400).json({ success: false, code: "COUPON_INVALID", error: coupon.error });
+  }
+
+  couponDiscount = coupon.discount;
+  appliedCode = coupon.code;
+}
+
 const grandTotal = Math.round(
-  calculatedSubtotal +
+  calculatedSubtotal -
+  couponDiscount +
   shippingFee +
   codFee +
   taxAmount
@@ -381,9 +403,11 @@ if (!userId) {
       items: validatedItems, // ✅ secure items
       subtotal: originalSubtotal,
 
-      discountAmount,
+            // Total saving shown to customers (product/bundle prices + discount
+      // code), so subtotal - discountAmount = total on every receipt.
+      discountAmount: discountAmount + couponDiscount,
 
-      couponDiscount: 0,
+            couponDiscount,
 
       shippingFee: shippingFee + codFee,
 
@@ -392,7 +416,7 @@ if (!userId) {
       grandTotal,
 
       total: grandTotal,
-      discountCode: discountCode || "",
+            discountCode: appliedCode,
       paymentMethod,
       source,
       paymentStatus: "pending",
@@ -492,10 +516,12 @@ if (paymentMethod === "cod") {
     // =========================
 
 
-await sendOrderEmail({
+// The customer shouldn't wait for the email provider: reply first, send the email in the background.
+// (sendOrderEmail reports failures itself; .catch is only a safety net.)
+sendOrderEmail({
   status: "confirmed",
   order,
-});
+}).catch((err) => console.error("COD confirmation email failed:", err?.message));
 
 res.json({
   success: true,
@@ -743,9 +769,8 @@ router.post("/webhook", async (req, res) => {
               "ℹ️ Payment already fully processed"
             );
 
-            confirmedOrderId =
-              order._id;
-
+            // Razorpay resends webhooks: the confirmation email went out
+            // the first time, don't send it again.
             return;
           }
 
@@ -1287,6 +1312,9 @@ router.post("/payment-success", paymentCheckLimiter, async (req, res) => {
 
 
 
+// Never sent to customers (track page, public order link).
+const PRIVATE_ORDER_FIELDS = "-guestId -userId -razorpaySignature -razorpayPaymentId";
+
 router.get("/track", optionalAuth, async (req, res) => {
   try {
     const email = validEmail(req.query.email);
@@ -1315,7 +1343,7 @@ router.get("/track", optionalAuth, async (req, res) => {
       order = await Order.findOne({
         orderNumber,
         userId,
-      }).lean();
+      }).select(PRIVATE_ORDER_FIELDS).lean();
     }
 
     // =========================
@@ -1334,7 +1362,7 @@ router.get("/track", optionalAuth, async (req, res) => {
         orderNumber,
         email,
         guestId,
-      }).lean();
+      }).select(PRIVATE_ORDER_FIELDS).lean();
     }
 
     // =========================
@@ -1441,10 +1469,12 @@ router.get("/mine", optionalAuth, async (req, res) => {
 
     let orders = [];
 
+    // newest first, sorted by the database (uses the userId/guestId + createdAt indexes); capped so one account
+    // with thousands of orders can't produce a huge response
     if (userId) {
-      orders = await Order.find({ userId });
+      orders = await Order.find({ userId }).sort({ createdAt: -1 }).limit(200);
     } else if (guestId) {
-      orders = await Order.find({ guestId });
+      orders = await Order.find({ guestId }).sort({ createdAt: -1 }).limit(200);
     } else {
       return res.status(400).json({ error: "No identity" });
     }
@@ -1490,7 +1520,7 @@ router.get("/:publicOrderId", optionalAuth, async (req, res) => {
     // return internal ids / payment secrets with it.
     const order = await Order.findOne({
       publicOrderId: str(req.params.publicOrderId, 64) || "-",
-    }).select("-guestId -userId -razorpaySignature -razorpayPaymentId");
+    }).select(PRIVATE_ORDER_FIELDS);
 
     if (!order) {
       return res.status(404).json({
@@ -1680,6 +1710,10 @@ router.put("/cancel", optionalAuth, async (req, res) => {
     if (cancelledOrder.paymentMethod === "razorpay" && cancelledOrder.paymentStatus === "paid") {
       refund = await refundRazorpayOrder(cancelledOrder);
     }
+
+    sendOrderEmail({ status: "cancelled", order: cancelledOrder, reason: "Cancelled by you" })
+      .then((r) => { if (!r.success) console.error("Cancel email failed:", r.error); })
+      .catch((err) => console.error("Email error:", err.message));
 
     return res.json({
       success: true,

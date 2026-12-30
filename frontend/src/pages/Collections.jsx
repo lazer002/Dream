@@ -1,16 +1,24 @@
-import React, { useEffect, useState } from "react";
+// src/pages/Collections.jsx
+//
+// All bundles ("Get the look"). New look; the bundle loading, size picking and add-bundle logic is unchanged.
+
+import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-import { X, ChevronRight } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowRight } from "lucide-react";
+
+import BundleModal from "@/components/BundleModal";
+import { SplitHeading } from "@/components/home/Reveal";
 import { useCart } from "@/state/CartContext";
 import { useGetBundlesQuery } from "@/store/api";
+
+const EASE = [0.16, 1, 0.3, 1];
+
+const rise = (i) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.8, ease: EASE, delay: 0.1 + i * 0.07 },
+});
 
 const BundlesPage = () => {
   const { addBundleToCart } = useCart();
@@ -21,7 +29,11 @@ const BundlesPage = () => {
     isLoading: loading,
     isError,
     refetch,
-  } = useGetBundlesQuery();
+  } = useGetBundlesQuery({
+    // The API defaults to 10 bundles per page; this page has no
+    // pagination, so ask for the maximum the API allows.
+    limit: 100,
+  });
 
   const bundles = data?.items || data?.bundles || [];
 
@@ -29,19 +41,15 @@ const BundlesPage = () => {
   const [selectedBundle, setSelectedBundle] = useState(null);
   const [selectedSizes, setSelectedSizes] = useState({});
 
-  const fmt = (v) =>
-    Number(v || 0).toLocaleString("en-IN");
+  const fmt = (v) => Number(v || 0).toLocaleString("en-IN");
 
   const openBundleModal = (bundle) => {
     setSelectedBundle(bundle);
 
-    const initialSizes = (bundle.products || []).reduce(
-      (acc, product) => {
-        acc[product._id] = "";
-        return acc;
-      },
-      {}
-    );
+    const initialSizes = (bundle.products || []).reduce((acc, product) => {
+      acc[product._id] = "";
+      return acc;
+    }, {});
 
     setSelectedSizes(initialSizes);
     setIsOpen(true);
@@ -54,13 +62,16 @@ const BundlesPage = () => {
     }));
   };
 
-  const handleAddBundle = () => {
-    if (!selectedBundle) return;
+  const [addingBundle, setAddingBundle] = useState(false);
 
-    addBundleToCart(
-      selectedBundle,
-      selectedSizes
-    );
+  const handleAddBundle = async () => {
+    if (!selectedBundle || addingBundle) return;
+
+    setAddingBundle(true);
+    const added = await addBundleToCart(selectedBundle, selectedSizes).finally(() => setAddingBundle(false));
+
+    // Keep the modal (and the chosen sizes) open if adding failed.
+    if (added === false) return;
 
     setIsOpen(false);
     setSelectedBundle(null);
@@ -68,382 +79,189 @@ const BundlesPage = () => {
 
   if (isError) {
     return (
-      <div className="min-h-screen bg-gray-50 px-6 py-20 text-center">
-        <p className="text-red-500 mb-4">
-          Failed to load bundles.
-        </p>
-
-        <button
-          onClick={refetch}
-          className="rounded-full bg-black px-6 py-3 text-sm font-semibold text-white"
-        >
-          Try Again
-        </button>
-      </div>
+      <section className="mx-auto flex min-h-[60vh] max-w-[1500px] flex-col justify-center px-5 py-16 text-[var(--ed-brown)] md:px-10">
+        <p className="ed-eyebrow mb-5 text-[var(--ed-orange)]">[ COLLECTIONS ]</p>
+        <SplitHeading
+          lines={["Couldn't", "load bundles"]}
+          className="ed-display text-[clamp(44px,9vw,140px)] leading-[0.9]"
+        />
+        <motion.div {...rise(3)} className="mt-8">
+          <button onClick={() => refetch()} className="ed-btn">
+            Try again
+          </button>
+        </motion.div>
+      </section>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="mx-auto px-4 sm:px-6 lg:px-8 py-10">
-
+    <div className="min-h-screen text-[var(--ed-brown)]">
+      <div className="mx-auto max-w-[1500px] px-5 pb-24 pt-8 md:px-10 md:pt-12">
         {/* HEADER */}
-        <div className="mb-14 md:mb-20">
-          <p className="mb-4 text-[11px] uppercase tracking-[0.45em] text-neutral-400">
-            Curated Collection
-          </p>
-
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h1 className="text-4xl font-black leading-none tracking-tight md:text-6xl xl:text-7xl">
-                GET THE
-                <br />
-                LOOK
-              </h1>
-
-              <p className="mt-5 max-w-2xl text-base leading-relaxed text-neutral-500 md:text-lg">
-                Complete outfits carefully curated by
-                GARRIB. Save more when purchased as a
-                complete look and discover pieces that
-                are designed to work perfectly together.
-              </p>
+        <header className="ed-hair mb-10 flex flex-col justify-between gap-8 border-b pb-10 lg:mb-14 lg:flex-row lg:items-end">
+          <div>
+            <motion.p {...rise(0)} className="ed-eyebrow mb-4 text-[var(--ed-orange)]">
+              [ CURATED COLLECTIONS ]
+            </motion.p>
+            <div className="flex items-end gap-4">
+              <SplitHeading
+                as="h1"
+                lines={["Get the", "look"]}
+                className="ed-display text-[clamp(48px,9vw,150px)] leading-[0.88]"
+              />
+              {bundles.length > 0 && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.6, ease: EASE, delay: 0.4 }}
+                  className="ed-mono mb-2 flex h-10 min-w-10 items-center justify-center rounded-full bg-[var(--ed-orange)] px-3 text-sm font-bold text-white md:mb-5 md:h-12 md:min-w-12 md:text-base"
+                >
+                  {bundles.length}
+                </motion.span>
+              )}
             </div>
 
-            <button
-              onClick={() =>
-                navigate("/build-your-look")
-              }
-              className="
-                self-start lg:self-auto
-                rounded-full
-                bg-black
-                px-6 py-3
-                text-sm font-semibold text-white
-                transition-all duration-300
-                hover:bg-neutral-800
-                hover:scale-[1.02]
-              "
-            >
-              Build Your Own Look →
-            </button>
+            <motion.p {...rise(4)} className="ed-mono mt-6 max-w-2xl text-[13px] leading-[1.7]">
+              Complete outfits carefully curated by ENDPOINT. Save more when purchased as a complete look and discover
+              pieces that are designed to work perfectly together.
+            </motion.p>
           </div>
-        </div>
+
+          <motion.div {...rise(5)}>
+            <button onClick={() => navigate("/build-your-look")} className="ed-btn group h-14 gap-3 px-8">
+              Build your own look
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          </motion.div>
+        </header>
 
         {/* LOADING */}
         {loading && (
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
             {[...Array(6)].map((_, i) => (
-              <div
-                key={i}
-                className="overflow-hidden rounded-[34px] bg-white animate-pulse"
-              >
-                <div className="h-[620px] bg-neutral-200" />
-              </div>
+              <div key={i} className="ed-cut-tr h-[520px] animate-pulse bg-[var(--ed-tan)] md:h-[620px]" />
             ))}
           </div>
         )}
 
         {/* EMPTY */}
         {!loading && bundles.length === 0 && (
-          <div className="rounded-[30px] border border-dashed border-neutral-300 bg-white py-24 text-center">
-            <p className="text-neutral-500">
-              No collections available right now.
-            </p>
+          <div className="py-16 text-center">
+            <h2 className="ed-display text-[clamp(32px,4.4vw,64px)]">No collections yet</h2>
+            <p className="ed-mono ed-muted mt-3 text-[13px]">No collections available right now.</p>
           </div>
         )}
 
         {/* BUNDLES */}
         {!loading && bundles.length > 0 && (
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            {bundles.map((bundle) => {
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {bundles.map((bundle, index) => {
               const image =
                 bundle.mainImages?.[0] ||
-                bundle.products?.find(
-                  (p) => p.images?.length
-                )?.images?.[0] ||
+                bundle.products?.find((p) => p.images?.length)?.images?.[0] ||
                 "/images/placeholder.png";
 
-              const oldPrice =
-                Number(bundle.oldPrice || 0);
-
-              const price =
-                Number(bundle.price || 0);
-
-              const savings =
-                oldPrice > price
-                  ? oldPrice - price
-                  : 0;
+              const oldPrice = Number(bundle.oldPrice || 0);
+              const price = Number(bundle.price || 0);
+              const savings = oldPrice > price ? oldPrice - price : 0;
 
               return (
-                <Link
+                <motion.div
                   key={bundle.publicId}
-                  to={`/collections/${bundle.publicId}`}
-                  className="group block"
+                  initial={{ opacity: 0, y: 60 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, margin: "0px 0px -8% 0px" }}
+                  transition={{ duration: 0.9, ease: EASE, delay: (index % 3) * 0.1 }}
                 >
-                  <article
-                    className="
-                      relative
-                      h-[620px]
-                      overflow-hidden
-                      rounded-[34px]
-                      bg-black
-                      shadow-sm
-                      transition-all duration-500
-                      hover:-translate-y-2
-                      hover:shadow-[0_25px_80px_rgba(0,0,0,.18)]
-                    "
-                  >
-                    {/* IMAGE */}
-                    <img
-                      src={image}
-                      alt={bundle.title}
-                      onError={(e) => {
-                        e.currentTarget.src =
-                          "/images/placeholder.png";
-                      }}
-                      className="
-                        absolute inset-0
-                        h-full w-full
-                        object-cover
-                        transition-transform duration-700
-                        group-hover:scale-105
-                      "
-                    />
+                  <Link to={`/collections/${bundle.publicId}`} className="group block">
+                    <article className="ed-cut-tr relative h-[540px] overflow-hidden bg-[var(--ed-brown)] md:h-[620px]">
+                      <img
+                        src={image}
+                        alt={bundle.title}
+                        loading="lazy"
+                        onError={(e) => {
+                          if (e.currentTarget.dataset.fallback) return;
+                          e.currentTarget.dataset.fallback = "1";
+                          e.currentTarget.src = "/images/placeholder.png";
+                        }}
+                        className="absolute inset-0 h-full w-full object-cover transition-transform duration-[1200ms] ease-out group-hover:scale-105 [filter:sepia(0.1)]"
+                      />
 
-                    {/* OVERLAY */}
-                    <div className="
-                      absolute inset-0
-                      bg-gradient-to-t
-                      from-black via-black/40
-                      to-transparent
-                    " />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[color-mix(in_srgb,var(--ed-brown)_92%,transparent)] via-[color-mix(in_srgb,var(--ed-brown)_30%,transparent)] via-45% to-transparent" />
 
-                    {/* TOP */}
-                    <div className="
-                      absolute left-6 right-6 top-6
-                      flex items-center justify-between
-                    ">
-                      <span className="
-                        rounded-full
-                        bg-white
-                        px-4 py-2
-                        text-[11px]
-                        font-bold
-                        uppercase
-                        tracking-[0.25em]
-                        text-black
-                      ">
-                        Bundle
-                      </span>
-
-                      {bundle.discount > 0 && (
-                        <span className="
-                          rounded-full
-                          bg-lime-400
-                          px-4 py-2
-                          text-[11px]
-                          font-bold
-                          uppercase
-                          text-black
-                        ">
-                          {Math.round(bundle.discount)}% OFF
-                        </span>
-                      )}
-                    </div>
-
-                    {/* CONTENT */}
-                    <div className="
-                      absolute
-                      bottom-0 left-0 right-0
-                      p-7
-                      text-white
-                    ">
-                      <p className="
-                        text-[11px]
-                        uppercase
-                        tracking-[0.45em]
-                        text-white/60
-                      ">
-                        Curated Bundle
-                      </p>
-
-                      <h2 className="
-                        mt-3
-                        max-w-[280px]
-                        text-4xl
-                        font-black
-                        leading-none
-                        tracking-tight
-                        md:text-5xl
-                      ">
-                        {bundle.title}
-                      </h2>
-
-                      {/* PRICE */}
-                      <div className="
-                        mt-6
-                        flex flex-wrap
-                        items-center
-                        gap-3
-                      ">
-                        <span className="text-4xl font-black">
-                          ₹{fmt(price)}
+                      <div className="absolute left-5 right-5 top-5 flex items-center justify-between">
+                        <span className="ed-mono bg-[var(--ed-cream)] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--ed-brown)]">
+                          Bundle
                         </span>
 
-                        {oldPrice > price && (
-                          <span className="
-                            text-lg
-                            text-white/50
-                            line-through
-                          ">
-                            ₹{fmt(oldPrice)}
-                          </span>
-                        )}
-
-                        {savings > 0 && (
-                          <span className="
-                            rounded-full
-                            bg-lime-400
-                            px-3 py-2
-                            text-[11px]
-                            font-bold
-                            uppercase
-                            text-black
-                          ">
-                            Save ₹{fmt(savings)}
+                        {bundle.discount > 0 && oldPrice > price && (
+                          <span className="ed-mono mr-[18%] bg-[var(--ed-orange)] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white">
+                            {Math.round(bundle.discount)}% off
                           </span>
                         )}
                       </div>
 
-                      {/* DESCRIPTION */}
-                      <p className="
-                        mt-5
-                        max-w-[300px]
-                        text-sm
-                        leading-7
-                        text-white/70
-                        line-clamp-2
-                      ">
-                        {bundle.description ||
-                          "Premium pieces curated together for effortless everyday styling."}
-                      </p>
+                      <div className="absolute inset-x-0 bottom-0 p-6 text-[var(--ed-cream)] md:p-7">
+                        <h2 className="ed-display max-w-[320px] text-[clamp(34px,3.4vw,52px)] transition-colors duration-300 group-hover:text-[var(--ed-orange)]">
+                          {bundle.title}
+                        </h2>
 
-                      {/* PRODUCTS */}
-                      <div className="
-                        mt-7
-                        flex
-                        items-end
-                        justify-between
-                      ">
-                        <div className="flex -space-x-4">
-                          {(bundle.products || [])
-                            .slice(0, 4)
-                            .map((product) => (
-                              <img
-                                key={product._id}
-                                src={
-                                  product.images?.[0] ||
-                                  "/images/placeholder.png"
-                                }
-                                alt={product.title}
-                                onError={(e) => {
-                                  e.currentTarget.src =
-                                    "/images/placeholder.png";
-                                }}
-                                className="
-                                  h-14 w-14
-                                  rounded-full
-                                  border-[3px]
-                                  border-white
-                                  bg-neutral-200
-                                  object-cover
-                                  shadow-lg
-                                "
-                              />
-                            ))}
+                        <div className="mt-5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <span className="ed-mono text-[22px] font-bold">₹{fmt(price)}</span>
+                          {oldPrice > price && (
+                            <span className="ed-mono text-[13px] line-through opacity-60">₹{fmt(oldPrice)}</span>
+                          )}
+                          {savings > 0 && (
+                            <span className="ed-mono bg-[var(--ed-orange)] px-2 py-1 text-[10px] font-bold uppercase text-white">
+                              Save ₹{fmt(savings)}
+                            </span>
+                          )}
                         </div>
 
-                        <div className="text-right">
-                          <p className="
-                            text-[10px]
-                            uppercase
-                            tracking-[0.3em]
-                            text-white/50
-                          ">
-                            Included
-                          </p>
+                        <p className="ed-mono mt-4 line-clamp-2 max-w-[340px] text-[12px] leading-[1.7] opacity-80">
+                          {bundle.description ||
+                            "Premium pieces curated together for effortless everyday styling."}
+                        </p>
 
-                          <p className="mt-1 text-3xl font-black">
-                            {bundle.products?.length || 0}
-                          </p>
+                        <div className="mt-6 flex items-center justify-between gap-3">
+                          <div className="flex items-center">
+                            <div className="flex -space-x-3">
+                              {(bundle.products || []).slice(0, 4).map((product) => (
+                                <img
+                                  key={product._id}
+                                  src={product.images?.[0] || "/images/placeholder.png"}
+                                  alt={product.title || "Product"}
+                                  loading="lazy"
+                                  onError={(e) => {
+                                    if (e.currentTarget.dataset.fallback) return;
+                                    e.currentTarget.dataset.fallback = "1";
+                                    e.currentTarget.src = "/images/placeholder.png";
+                                  }}
+                                  className="h-14 w-14 border-2 border-[var(--ed-cream)] bg-[var(--ed-tan)] object-cover transition-transform duration-500 group-hover:translate-x-1"
+                                />
+                              ))}
+                            </div>
+                            <span className="ed-mono ml-3 whitespace-nowrap text-[11px] font-bold uppercase opacity-70">
+                              {bundle.products?.length || 0} items
+                            </span>
+                          </div>
 
-                          <p className="text-xs text-white/60">
-                            Items
-                          </p>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openBundleModal(bundle);
+                            }}
+                            className="ed-btn h-12 shrink-0 px-6 hover:!bg-[var(--ed-cream)] hover:!text-[var(--ed-brown)]"
+                          >
+                            Choose sizes
+                          </button>
                         </div>
                       </div>
-
-                      {/* CTA */}
-                      <div className="
-                        mt-8
-                        flex
-                        items-center
-                        justify-between
-                      ">
-                        <button
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            openBundleModal(bundle);
-                          }}
-                          className="
-                            rounded-full
-                            bg-white
-                            px-7 py-4
-                            text-sm
-                            font-black
-                            uppercase
-                            tracking-[0.2em]
-                            text-black
-                            transition-all duration-300
-                            hover:scale-105
-                            hover:bg-neutral-200
-                          "
-                        >
-                          View Bundle
-                        </button>
-
-                        <button
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            openBundleModal(bundle);
-                          }}
-                          className="
-                            flex h-14 w-14
-                            items-center justify-center
-                            rounded-full
-                            border border-white/30
-                            bg-white/10
-                            backdrop-blur-xl
-                            transition-all duration-300
-                            hover:scale-110
-                            hover:bg-white
-                          "
-                        >
-                          <ChevronRight
-                            size={25}
-                            className="
-                              text-white
-                              transition-colors
-                              group-hover:text-black
-                            "
-                          />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                </Link>
+                    </article>
+                  </Link>
+                </motion.div>
               );
             })}
           </div>
@@ -451,132 +269,16 @@ const BundlesPage = () => {
       </div>
 
       {/* BUNDLE SIZE MODAL */}
-<Dialog open={isOpen} onOpenChange={setIsOpen}>
-  <DialogContent className="max-w-2xl rounded-3xl p-6 sm:p-7">
-
-    {/* HEADER */}
-    <div className="pr-8">
-      <p className="text-[10px] uppercase tracking-[0.3em] text-neutral-400">
-        Bundle
-      </p>
-
-      <h2 className="mt-2 text-2xl font-black leading-tight">
-        {selectedBundle?.title}
-      </h2>
-    </div>
-
-    {/* PRODUCTS */}
-    <div className="mt-6 space-y-4">
-      {(selectedBundle?.products || []).map((product) => {
-        const sizes = Array.isArray(product.sizes)
-          ? product.sizes
-          : [];
-
-        return (
-          <div
-            key={product._id}
-            className="
-              flex items-center justify-between
-              gap-4
-              rounded-2xl
-              border border-neutral-200
-              p-4
-            "
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <img
-                src={
-                  product.images?.[0] ||
-                  "/images/placeholder.png"
-                }
-                alt={product.title}
-                className="
-                  h-16 w-16
-                  shrink-0
-                  rounded-xl
-                  object-cover
-                "
-              />
-
-              <div className="min-w-0">
-                <p className="truncate font-semibold">
-                  {product.title}
-                </p>
-
-                <p className="mt-1 text-xs text-neutral-400">
-                  ₹{fmt(product.price)}
-                </p>
-              </div>
-            </div>
-
-            <Select
-              value={selectedSizes[product._id] || ""}
-              onValueChange={(value) =>
-                handleSizeChange(product._id, value)
-              }
-            >
-              <SelectTrigger className="h-12 w-[130px] shrink-0 rounded-xl">
-                <SelectValue placeholder="Size" />
-              </SelectTrigger>
-
-              <SelectContent>
-                {sizes.map((size) => {
-                  const name =
-                    typeof size === "string"
-                      ? size
-                      : size?.name;
-
-                  if (!name) return null;
-
-                  return (
-                    <SelectItem
-                      key={name}
-                      value={name}
-                    >
-                      {name}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
-          </div>
-        );
-      })}
-    </div>
-
-    {/* ACTION */}
-    <button
-      type="button"
-      onClick={handleAddBundle}
-      disabled={
-        !selectedBundle ||
-        (selectedBundle.products || []).some(
-          (p) => !selectedSizes[p._id]
-        )
-      }
-      className="
-        mt-6
-        flex h-12 w-full
-        items-center justify-center
-        rounded-full
-        bg-black
-        px-6
-        text-xs
-        font-bold
-        uppercase
-        tracking-[0.2em]
-        text-white
-        transition
-        hover:bg-neutral-800
-        disabled:cursor-not-allowed
-        disabled:bg-neutral-300
-      "
-    >
-      Add Bundle to Cart
-    </button>
-
-  </DialogContent>
-</Dialog>
+      <BundleModal
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        bundle={selectedBundle}
+        sizes={selectedSizes}
+        onSizeChange={handleSizeChange}
+        onAdd={handleAddBundle}
+        adding={addingBundle}
+        onViewDetails={(b) => navigate(`/collections/${b.publicId}`)}
+      />
     </div>
   );
 };

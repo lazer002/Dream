@@ -13,7 +13,35 @@ const getInitialItems = () => {
 
     const parsed = JSON.parse(stored);
 
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+
+    // Drop old/invalid entries (e.g. saved by an older version) and
+    // duplicates, and keep the list capped.
+    const seen = new Set();
+
+    return parsed
+      .filter((item) => {
+        if (!item || typeof item !== "object") return false;
+
+        const id = item.publicId || item._id;
+
+        if (!id || typeof item.publicId !== "string") return false;
+
+        const key = String(id);
+
+        if (seen.has(key)) return false;
+
+        seen.add(key);
+        return true;
+      })
+      .map((item) => ({
+        ...item,
+        images: Array.isArray(item.images) ? item.images : [],
+        mainImages: Array.isArray(item.mainImages)
+          ? item.mainImages
+          : [],
+      }))
+      .slice(0, MAX_ITEMS);
   } catch {
     return [];
   }
@@ -44,16 +72,12 @@ const recentlyViewedSlice = createSlice({
     addRecentlyViewed: (state, action) => {
       const item = action.payload;
 
-      if (
-        !item?.publicId &&
-        !item?._id
-      ) {
+      // Items without a publicId can't be opened again (routes use publicId).
+      if (!item?.publicId) {
         return;
       }
 
-      const id = String(
-        item.publicId || item._id
-      );
+      const id = String(item.publicId);
 
       const filtered = state.items.filter(
         (existing) =>
@@ -74,14 +98,18 @@ const recentlyViewedSlice = createSlice({
     clearRecentlyViewed: (state) => {
       state.items = [];
 
-      localStorage.removeItem(
-        STORAGE_KEY
-      );
+      try {
+        localStorage.removeItem(
+          STORAGE_KEY
+        );
 
-      // Remove old version too
-      localStorage.removeItem(
-        "recently_viewed_products"
-      );
+        // Remove old version too
+        localStorage.removeItem(
+          "recently_viewed_products"
+        );
+      } catch {
+        // storage unavailable (private mode etc.)
+      }
     },
   },
 });

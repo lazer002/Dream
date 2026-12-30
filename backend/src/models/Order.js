@@ -215,6 +215,13 @@ statusHistory: {
     },
     estimatedDelivery: { type: Date },
     orderNotes: { type: String },
+    adminNotes: [
+      {
+        note: { type: String },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        at: { type: Date },
+      },
+    ],
     couponDiscount: { type: Number, default: 0 },
     currency: { type: String, default: "INR" },
     cancelReason: { type: String },
@@ -267,6 +274,9 @@ OrderSchema.pre("findOneAndUpdate", function (next) {
 
 OrderSchema.index({ guestId: 1 });
 OrderSchema.index({ createdAt: -1 });
+// "my orders": one customer's orders, newest first
+OrderSchema.index({ userId: 1, createdAt: -1 });
+OrderSchema.index({ guestId: 1, createdAt: -1 });
 
 // Nice response shape: remove __v and convert _id -> id
 OrderSchema.method("toJSON", function () {

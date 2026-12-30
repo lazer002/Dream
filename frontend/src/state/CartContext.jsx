@@ -651,7 +651,8 @@ const update = useCallback(
             payload
           ).unwrap();
 
-          await refetch();
+          // Not awaited: the modal closes right away; the cart refreshes in the background.
+          refetch();
 
           toast.success(
             "Bundle added to cart!"

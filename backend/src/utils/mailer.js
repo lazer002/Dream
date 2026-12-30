@@ -5,17 +5,22 @@ dotenv.config();
 
 const resend = new Resend(process.env.EMAIL_PASS);
 
+// "ENDPOINT <no-reply@garrib.com>" -> "no-reply@garrib.com" (for the mailto link).
+const fromAddress = (process.env.EMAIL_FROM || process.env.EMAIL_USER || "").replace(/^.*<([^>]+)>.*$/, "$1");
+
+// Resend reports failures as { error } instead of throwing; throw so the
+// OTP route answers "Failed to send OTP" instead of a false "OTP sent".
 export const sendOtpMail = async (to, otp) => {
-  return resend.emails.send({
+  const { data, error } = await resend.emails.send({
     from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
     to,
-    subject: "Your GARRIB Verification Code",
+    subject: "Your ENDPOINT Verification Code",
     html: `
 <!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8" />
-<title>GARRIB OTP</title>
+<title>ENDPOINT OTP</title>
 </head>
 
 <body style="margin:0;padding:40px 0;background:#F5F5F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
@@ -56,7 +61,7 @@ font-weight:800;
 letter-spacing:4px;
 color:#111111;
 ">
-GARRIB
+ENDPOINT
 </h1>
 
 <p style="
@@ -110,7 +115,7 @@ font-size:16px;
 line-height:28px;
 color:#666666;
 ">
-Use the verification code below to continue signing in to your GARRIB account.
+Use the verification code below to continue signing in to your ENDPOINT account.
 This code is valid for <strong>5 minutes</strong>.
 </p>
 
@@ -179,7 +184,7 @@ color:#999999;
 letter-spacing:1px;
 text-transform:uppercase;
 ">
-© ${new Date().getFullYear()} GARRIB
+© ${new Date().getFullYear()} ENDPOINT
 </p>
 
 <p style="
@@ -195,7 +200,7 @@ Premium Fashion Experience
 <td align="right">
 
 <a
-href="mailto:${process.env.EMAIL_FROM || process.env.EMAIL_USER}"
+href="mailto:${fromAddress}"
 style="
 display:inline-block;
 padding:12px 22px;
@@ -227,4 +232,6 @@ Support
 </html>
     `,
   });
+  if (error) throw new Error(`Resend: ${error.message || error.name || "send failed"}`);
+  return data;
 };

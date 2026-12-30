@@ -1,21 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useParams, Link, useSearchParams } from "react-router-dom";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { motion } from "framer-motion";
+import { ArrowRight, Check } from "lucide-react";
+import { SplitHeading } from "@/components/home/Reveal";
+import { Rise } from "@/components/home/editorial/shared";
 import api from "@/utils/config";
 import { errorMessage } from "@/utils/session";
-
-const Skeleton = ({ className = "" }) => (
-  <div className={`animate-pulse rounded-md bg-muted ${className}`} />
-);
 
 const RETURN_STATUS_STEPS = [
   "submitted",
@@ -171,56 +161,17 @@ export default function ReturnStatusPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
-        <div className="rounded-2xl border bg-card/60 p-5 sm:p-6 space-y-6 shadow-sm">
-          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground">
-                <span className="h-1.5 w-1.5 rounded-full bg-foreground" />
-                <span>Return center</span>
-              </div>
-              <Skeleton className="h-6 w-48" />
-              <Skeleton className="h-4 w-40" />
+      <div className="bg-[var(--ed-cream)] text-[var(--ed-brown)]">
+        <div className="mx-auto max-w-[1500px] animate-pulse px-5 pb-24 pt-10 motion-reduce:animate-none md:px-10">
+          <div className="mb-3 h-3 w-28 bg-[var(--ed-sand)]" />
+          <div className="mb-10 h-20 w-80 max-w-full bg-[var(--ed-sand)]" />
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="space-y-5">
+              <div className="h-48 bg-[var(--ed-sand)]" />
+              <div className="h-40 bg-[var(--ed-sand)]" />
+              <div className="h-40 bg-[var(--ed-sand)]" />
             </div>
-            <Skeleton className="h-7 w-40 rounded-full" />
-          </div>
-
-          <Card className="border bg-background shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">
-                Return details
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-24 w-full" />
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-4 lg:grid-cols-[1.2fr,1.3fr]">
-            <Card className="border bg-background shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-sm font-medium">Overview</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-4 w-40" />
-              </CardContent>
-            </Card>
-
-            <Card className="border bg-background shadow-sm">
-              <CardHeader>
-                <CardTitle className="text-sm font-medium">
-                  Status History
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-4 w-2/3" />
-              </CardContent>
-            </Card>
+            <div className="ed-cut-tr h-80 bg-[var(--ed-tan)]" />
           </div>
         </div>
       </div>
@@ -229,415 +180,356 @@ export default function ReturnStatusPage() {
 
   if (error || !data) {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-10">
-        <div className="rounded-2xl border bg-card/60 p-6 shadow-sm">
-          <h1 className="mb-2 text-xl font-semibold tracking-tight">
-            Return / Exchange
-          </h1>
-          <Card className="border bg-background shadow-sm">
-            <CardContent className="space-y-4 py-8">
-              <p className="text-sm text-destructive">
-                {error || "Return not found."}
-              </p>
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/account/orders">Back to Orders</Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      <section className="mx-auto flex min-h-[55vh] max-w-[1500px] flex-col justify-center bg-[var(--ed-cream)] px-5 py-16 text-[var(--ed-brown)] md:px-10">
+        <Rise>
+          <p className="ed-eyebrow ed-muted mb-5">[ Return center ]</p>
+        </Rise>
+        <SplitHeading
+          as="h1"
+          lines={["Return", "not found"]}
+          className="ed-display text-[clamp(48px,9.5vw,148px)] leading-[0.9] text-[var(--ed-brown)]"
+        />
+        <motion.p {...rise(3)} role="alert" className="ed-mono ed-muted mt-6 max-w-md text-[13px] leading-[1.7]">
+          {error || "Return not found."}
+        </motion.p>
+        <motion.div {...rise(4)} className="mt-8">
+          <Link to="/orders" className={BTN_DARK}>
+            Back to orders
+          </Link>
+        </motion.div>
+      </section>
     );
   }
 
+  const history = Array.isArray(data.statusHistory) ? data.statusHistory : [];
+  const lastIndex = RETURN_STATUS_STEPS.length - 1;
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
-      <div className="rounded-2xl border bg-card/60 p-5 sm:p-6 lg:p-7 space-y-6 shadow-sm">
-        {/* Header */}
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] uppercase tracking-wide text-muted-foreground">
-              <span className="h-1.5 w-1.5 rounded-full bg-foreground" />
-              <span>Return center</span>
-            </div>
-            <div className="space-y-1">
-              <h1 className="text-xl font-semibold tracking-tight">
-                Return / Exchange
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                Order{" "}
-                <span className="font-medium text-foreground">
-                  {data.orderNumber}
-                </span>
+    <div className="bg-[var(--ed-cream)] text-[var(--ed-brown)]">
+      <div className="mx-auto max-w-[1500px] px-5 pb-24 pt-8 md:px-10 md:pt-12">
+        {/* HEADER */}
+        <header className="ed-hair mb-10 flex flex-col justify-between gap-6 border-b pb-8 md:mb-12 lg:flex-row lg:items-end">
+          <div>
+            <Rise>
+              <p className="ed-eyebrow ed-muted mb-4 flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--ed-orange)]" />
+                [ Return center ]
               </p>
-              <p className="text-xs text-muted-foreground">
-                RMA{" "}
-                <span className="font-medium text-foreground">
-                  {data.rmaNumber}
-                </span>
-                {createdDate && (
-                  <>
-                    {" "}
-                    • Created{" "}
-                    <span className="text-[11px]">
-                      {createdDate}
-                    </span>
-                  </>
-                )}
-              </p>
-            </div>
+            </Rise>
+            <SplitHeading
+              as="h1"
+              lines={["Return /", "exchange"]}
+              className="ed-display text-[clamp(44px,8vw,128px)] leading-[0.9] text-[var(--ed-brown)]"
+            />
+            <motion.div {...rise(3)} className="ed-mono ed-muted mt-5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px]">
+              <span>
+                Order <b className="text-[var(--ed-brown)]">{data.orderNumber}</b>
+              </span>
+              <span>
+                RMA <b className="text-[var(--ed-brown)]">{data.rmaNumber}</b>
+              </span>
+              {createdDate && <span>Created {createdDate}</span>}
+            </motion.div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className="rounded-full border border-foreground px-3 py-1 text-[11px] font-medium uppercase tracking-wide"
-            >
+
+          <motion.div {...rise(4)} className="flex flex-wrap items-center gap-3">
+            <span className="ed-mono bg-[var(--ed-orange)] px-5 py-3 text-[12px] font-bold uppercase tracking-[0.04em] text-white">
               {STATUS_LABELS[data.status]}
-            </Badge>
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/account/orders">Back to orders</Link>
-            </Button>
-          </div>
-        </div>
+            </span>
+            <Link to="/orders" className="ed-mono group flex items-center gap-2 text-[12px] font-bold uppercase tracking-[0.02em]">
+              <span className="border-b-2 border-[var(--ed-orange)] pb-1">Back to orders</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </Link>
+          </motion.div>
+        </header>
 
-        {/* main combined card: status bar + products */}
-        <Card className="border bg-background shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium">
-              Return details
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Current step and items included in this return.
-            </CardDescription>
-          </CardHeader>
-<CardContent className="space-y-5">
-  {/* horizontal status bar */}
-  <div className="space-y-2 rounded-lg border bg-muted/40 px-3 py-2">
-    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-      <span>
-        Step {currentIndex >= 0 ? currentIndex + 1 : "-"} of{" "}
-        {RETURN_STATUS_STEPS.length}
-      </span>
-      <span className="font-medium text-foreground">
-        {STATUS_LABELS[data.status]}
-      </span>
-    </div>
-
-    {/* FIXED: removed gap-2 so connectors can touch both circles */}
-    <div className="flex items-start overflow-x-auto pb-1">
-      {RETURN_STATUS_STEPS.map((step, index) => {
-        const isCompleted = currentIndex !== -1 && index < currentIndex;
-        const isCurrent = index === currentIndex;
-        const isFuture = index > currentIndex;
-
-        const dotClasses = [
-          "flex h-7 w-7 items-center justify-center rounded-full border text-[10px] font-semibold transition-all",
-          isCompleted || isCurrent
-            ? "bg-black text-white border-black"
-            : "bg-white text-black border-black",
-        ]
-          .filter(Boolean)
-          .join(" ");
-
-        // only completed segments are black
-        const connectorClasses = [
-          "h-[2px] flex-1 mt-[14px] -mx-6 rounded-full transition-colors",
-          isCompleted ? "bg-black" : "bg-muted",
-        ].join(" ");
-
-        return (
-          <div
-            key={step}
-            className="flex flex-1 items-start min-w-[90px]"
-          >
-            {/* circle + text */}
-            <div className="w-[75px] flex flex-col items-center text-center">
-              <div className={dotClasses}>{index + 1}</div>
-
-              <div className="mt-1 text-[10px] leading-tight font-medium text-black">
-                {STATUS_LABELS[step]}
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-12">
+          <div className="min-w-0 space-y-8">
+            {/* STATUS TRACK */}
+            <motion.section
+              initial={{ opacity: 0, y: 40 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.8, ease: EASE }}
+              className="ed-panel p-5 sm:p-8"
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="ed-eyebrow ed-muted">
+                    [ Step {currentIndex >= 0 ? currentIndex + 1 : "-"} of {RETURN_STATUS_STEPS.length} ]
+                  </p>
+                  <h2 className="ed-display mt-3 text-[clamp(28px,3vw,42px)]">
+                    {STATUS_LABELS[data.status]}
+                  </h2>
+                </div>
               </div>
 
-              {isFuture && (
-                <div className="mt-0.5 text-[9px] text-muted-foreground">
-                  Pending
+              <div className="-mx-2 mt-8 overflow-x-auto px-2 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <div className="flex min-w-[860px]">
+                  {RETURN_STATUS_STEPS.map((step, index) => {
+                    const isCompleted = currentIndex !== -1 && index < currentIndex;
+                    const isCurrent = index === currentIndex;
+
+                    return (
+                      <div key={step} className="relative flex flex-1 flex-col items-center text-center">
+                        {index > 0 && (
+                          <span className="absolute right-1/2 top-[15px] h-[2px] w-full bg-[var(--ed-tan)]">
+                            <motion.span
+                              className="absolute inset-0 origin-left bg-[var(--ed-orange)]"
+                              initial={{ scaleX: 0 }}
+                              whileInView={{ scaleX: index <= currentIndex ? 1 : 0 }}
+                              viewport={{ once: true }}
+                              transition={{ duration: 0.7, ease: EASE, delay: 0.1 + index * 0.1 }}
+                            />
+                          </span>
+                        )}
+                        <span
+                          className={`ed-mono relative z-10 flex h-8 w-8 items-center justify-center border-2 border-[var(--ed-sand)] text-[11px] font-bold ${
+                            isCompleted || isCurrent
+                              ? "bg-[var(--ed-orange)] text-white"
+                              : "bg-[var(--ed-tan)] text-[color-mix(in_srgb,var(--ed-brown)_55%,transparent)]"
+                          }`}
+                        >
+                          {isCurrent && (
+                            <span className="absolute inset-[-6px] animate-ping border border-[var(--ed-orange)] motion-reduce:animate-none" />
+                          )}
+                          {isCompleted ? <Check className="h-3.5 w-3.5" /> : index + 1}
+                        </span>
+                        <span
+                          className={`ed-mono mt-3 px-1 text-[11px] font-bold uppercase leading-tight tracking-[0.04em] ${
+                            isCompleted || isCurrent ? "text-[var(--ed-brown)]" : "ed-muted"
+                          }`}
+                        >
+                          {STATUS_LABELS[step]}
+                        </span>
+                        {isCurrent && <span className="ed-mono mt-1 text-[10px] font-bold uppercase text-[var(--ed-orange)]">In progress</span>}
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-
-              {isCurrent && (
-                <div className="mt-0.5 text-[9px] font-medium text-black">
-                  In progress
-                </div>
-              )}
-            </div>
-
-            {/* connector between this step and the next */}
-            {index < RETURN_STATUS_STEPS.length - 1 && (
-              <div className={connectorClasses} />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  </div>
-
-  <Separator />
-
-  {/* items list right under status bar */}
-  <div className="space-y-3">
-    {/* header row */}
-    <div className="flex items-center justify-between">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        Items in this return
-      </div>
-      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-        <span>
-          {data.items.length} item
-          {data.items.length > 1 ? "s" : ""}
-        </span>
-        <span className="h-1 w-1 rounded-full bg-muted-foreground" />
-        <span className="font-medium">
-          {stats ? formatCurrency(stats.subtotal) : "-"}
-        </span>
-      </div>
-    </div>
-
-    {/* items list */}
-    <div className="space-y-3">
-      {data.items.map((item, idx) => {
-        const photos = Array.isArray(item.photos)
-          ? item.photos.filter(Boolean)
-          : [];
-        const firstPhoto = photos[0] || null;
-
-        const actionLabel =
-          item.action === "exchange"
-            ? "Exchange"
-            : item.action === "refund"
-            ? "Refund"
-            : item.action === "repair"
-            ? "Repair"
-            : item.action || "Return";
-
-        const rowBg =
-          idx % 2 === 0 ? "bg-background" : "bg-muted/30";
-
-        return (
-          <div
-            key={item.orderItemId}
-            className={`flex gap-3 rounded-lg border ${rowBg} p-3 transition-colors`}
-          >
-            {/* left: main image + strip */}
-            <div className="flex flex-col gap-2">
-              <div className="aspect-square h-20 w-20 overflow-hidden rounded-md border bg-muted">
-                {firstPhoto ? (
-                  <img
-                    src={firstPhoto}
-                    alt={item.title}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-[10px] text-muted-foreground">
-                    No image
-                  </div>
-                )}
               </div>
 
-              {photos.length > 1 && (
-                <div className="flex max-w-[120px] items-center gap-1 overflow-x-auto">
-                  {photos.map((url, idx2) => (
-                    <Link
-                      key={idx2}
-                      to={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="h-7 w-7 flex-shrink-0 overflow-hidden rounded border bg-muted cursor-pointer"
+              <div className="ed-mono mt-6 bg-[var(--ed-cream)] px-5 py-4 text-[12px] leading-[1.7]">
+                {currentStatusHint || "We’ll keep you updated as your return progresses."}
+              </div>
+            </motion.section>
+
+            {/* ITEMS */}
+            <section>
+              <div className="mb-5 flex items-end justify-between gap-4">
+                <div>
+                  <p className="ed-eyebrow ed-muted mb-3">[ Items in this return ]</p>
+                  <h2 className="ed-display text-[clamp(30px,3.6vw,52px)]">Your items</h2>
+                </div>
+                <p className="ed-mono ed-muted text-[12px]">
+                  {data.items.length} item{data.items.length > 1 ? "s" : ""} ·{" "}
+                  <b className="text-[var(--ed-brown)]">{stats ? formatCurrency(stats.subtotal) : "-"}</b>
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                {data.items.map((item, idx) => {
+                  const photos = Array.isArray(item.photos) ? item.photos.filter(Boolean) : [];
+                  const firstPhoto = photos[0] || null;
+
+                  const actionLabel =
+                    item.action === "exchange"
+                      ? "Exchange"
+                      : item.action === "refund"
+                      ? "Refund"
+                      : item.action === "repair"
+                      ? "Repair"
+                      : item.action || "Return";
+
+                  return (
+                    <motion.div
+                      key={item.orderItemId}
+                      initial={{ opacity: 0, y: 36 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, margin: "0px 0px -6% 0px" }}
+                      transition={{ duration: 0.7, ease: EASE, delay: Math.min(idx, 4) * 0.06 }}
+                      className="ed-panel-line group flex gap-4 p-4 sm:gap-5 sm:p-5"
                     >
-                      <img
-                        src={url}
-                        alt={`${item.title} ${idx2 + 1}`}
-                        className="h-full w-full object-cover"
-                      />
-                    </Link>
+                      <div className="flex shrink-0 flex-col gap-2">
+                        <div className="ed-cut-tr h-28 w-24 overflow-hidden bg-[var(--ed-tan)] sm:h-36 sm:w-28">
+                          {firstPhoto ? (
+                            <img
+                              src={firstPhoto}
+                              alt={item.title}
+                              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="ed-mono ed-muted flex h-full w-full items-center justify-center text-[11px]">
+                              No image
+                            </div>
+                          )}
+                        </div>
+
+                        {photos.length > 1 && (
+                          <div className="flex max-w-[112px] items-center gap-1 overflow-x-auto">
+                            {photos.map((url, idx2) => (
+                              <Link
+                                key={idx2}
+                                to={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="h-8 w-8 shrink-0 cursor-pointer overflow-hidden bg-[var(--ed-tan)]"
+                              >
+                                <img src={url} alt={`${item.title} ${idx2 + 1}`} className="h-full w-full object-cover" />
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex min-w-0 flex-1 flex-col justify-between">
+                        <div>
+                          <div className="flex items-start justify-between gap-3">
+                            <p className="ed-display line-clamp-2 text-[clamp(18px,1.6vw,22px)] leading-[1.05]">{item.title}</p>
+                            <span className="ed-mono shrink-0 bg-[var(--ed-brown)] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.04em] text-[var(--ed-cream)]">
+                              {actionLabel}
+                            </span>
+                          </div>
+
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">Variant {item.variant}</span>
+                            <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">Qty {item.qty}</span>
+                            {item.action === "exchange" && item.exchangeSize && (
+                              <span className="ed-mono bg-[var(--ed-orange)] px-3 py-1 text-[11px] font-bold uppercase text-white">
+                                Exchange to {item.exchangeSize}
+                              </span>
+                            )}
+                            {item.reason && (
+                              <span className="ed-mono bg-[var(--ed-sand)] px-3 py-1 text-[11px] font-bold uppercase">
+                                Reason: {item.reason}
+                              </span>
+                            )}
+                          </div>
+
+                          {item.details && (
+                            <p className="ed-mono ed-muted mt-3 line-clamp-2 text-[12px] italic leading-[1.7]">“{item.details}”</p>
+                          )}
+                        </div>
+
+                        <div className="mt-4 flex items-center justify-between">
+                          <span className="ed-mono ed-muted text-[11px] font-bold uppercase">Per item</span>
+                          <span className="ed-display text-[clamp(20px,1.8vw,26px)]">{formatCurrency(item.price)}</span>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* HISTORY */}
+            <motion.section
+              initial={{ opacity: 0, y: 40 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "0px 0px -6% 0px" }}
+              transition={{ duration: 0.8, ease: EASE }}
+              className="ed-panel-line p-5 sm:p-8"
+            >
+              <p className="ed-eyebrow ed-muted">[ Every change ]</p>
+              <h2 className="ed-display mt-3 text-[clamp(28px,3vw,42px)]">Status history</h2>
+
+              <ol className="mt-6">
+                {history.map((entry, idx) => {
+                  const statusKey = entry.to || entry.status;
+                  const label = STATUS_LABELS[statusKey] || statusKey || "-";
+                  const dateValue = entry.at || entry.createdAt;
+                  const isLast = idx === history.length - 1;
+
+                  return (
+                    <li key={idx} className="relative flex gap-4 pb-6 last:pb-0">
+                      {!isLast && <span className="absolute left-[7px] top-4 h-full w-px bg-[var(--ed-tan)]" />}
+                      <span className={`relative mt-1.5 h-4 w-4 shrink-0 rounded-full border-2 border-[var(--ed-cream)] ${idx === 0 ? "bg-[var(--ed-orange)]" : "bg-[var(--ed-tan)]"}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <p className="ed-mono text-[12px] font-bold uppercase">
+                            {label}
+                            {entry.by && (
+                              <span className="ed-muted ml-2 text-[11px] font-normal uppercase">
+                                by {entry.by}
+                              </span>
+                            )}
+                          </p>
+                          {dateValue && (
+                            <span className="ed-mono ed-muted text-[11px]">{new Date(dateValue).toLocaleString()}</span>
+                          )}
+                        </div>
+                        {entry.note && <p className="ed-mono ed-muted mt-1 text-[12px] leading-[1.7]">{entry.note}</p>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            </motion.section>
+          </div>
+
+          {/* OVERVIEW (stays in view) */}
+          <aside className="lg:self-stretch">
+            <motion.div
+              initial={{ opacity: 0, y: 40 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.8, ease: EASE }}
+              className="ed-cut-p-tr overflow-hidden bg-[var(--ed-brown)] p-7 text-[var(--ed-cream)] md:p-8 lg:sticky lg:top-[112px]"
+            >
+              <p className="ed-eyebrow text-[var(--ed-orange)]">[ Overview ]</p>
+
+              {stats && (
+                <div className="mt-6 grid grid-cols-3 gap-3">
+                  {[
+                    { label: "Items", value: stats.totalItems },
+                    { label: "Total qty", value: stats.totalQty },
+                    { label: "Subtotal", value: formatCurrency(stats.subtotal) },
+                  ].map((s) => (
+                    <div key={s.label}>
+                      <p className="ed-mono text-[10px] font-bold uppercase tracking-[0.04em] text-[color-mix(in_srgb,var(--ed-cream)_65%,transparent)]">{s.label}</p>
+                      <p className="ed-display mt-2 text-[clamp(20px,1.8vw,26px)] leading-[1]">{s.value}</p>
+                    </div>
                   ))}
                 </div>
               )}
-            </div>
 
-            {/* right: content */}
-            <div className="flex flex-1 flex-col justify-between text-xs">
-              <div className="space-y-1">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="line-clamp-2 text-sm font-medium">
-                    {item.title}
-                  </div>
-                  <span className="whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {actionLabel}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <span>Variant: {item.variant}</span>
-                  <span>Qty: {item.qty}</span>
-                  {item.action === "exchange" && item.exchangeSize && (
-                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px]">
-                      Exchange to{" "}
-                      <span className="ml-1 font-semibold">
-                        {item.exchangeSize}
-                      </span>
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {item.reason && (
-                    <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                      Reason:{" "}
-                      <span className="ml-1 text-foreground">
-                        {item.reason}
-                      </span>
-                    </span>
-                  )}
-                  {item.details && (
-                    <span className="line-clamp-1 text-[11px] text-muted-foreground">
-                      “{item.details}”
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between text-xs">
-                <span className="text-[11px] text-muted-foreground">
-                  Per item
-                </span>
-                <span className="text-sm font-semibold">
-                  {formatCurrency(item.price)}
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  </div>
-</CardContent>
-
-
-        </Card>
-
-        {/* bottom row: overview + history */}
-        <div className="grid gap-4 lg:grid-cols-[1.2fr,1.3fr]">
-          <Card className="border bg-background shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">Overview</CardTitle>
-              <CardDescription className="text-xs">
-                A quick snapshot of your return.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {stats && (
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">Items</p>
-                    <p className="mt-1 text-sm font-semibold">
-                      {stats.totalItems}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Total qty</p>
-                    <p className="mt-1 text-sm font-semibold">
-                      {stats.totalQty}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Subtotal</p>
-                    <p className="mt-1 text-sm font-semibold">
-                      {formatCurrency(stats.subtotal)}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <Separator />
-
-              <div className="space-y-1 text-xs">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Current status
-                </p>
-                <p className="text-sm text-foreground">
+              <div className="mt-7 border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-6">
+                <p className="ed-eyebrow text-[color-mix(in_srgb,var(--ed-cream)_65%,transparent)]">[ Current status ]</p>
+                <p className="ed-display mt-3 text-[clamp(26px,2.4vw,34px)]">
                   {STATUS_LABELS[data.status]}
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  {currentStatusHint ||
-                    "We’ll keep you updated as your return progresses."}
+                <p className="ed-mono mt-3 text-[12px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_75%,transparent)]">
+                  {currentStatusHint || "We’ll keep you updated as your return progresses."}
                 </p>
               </div>
 
-              <Separator />
-
-              <div className="space-y-2 text-xs">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Need help?
+              <div className="mt-7 border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-6">
+                <p className="ed-eyebrow text-[color-mix(in_srgb,var(--ed-cream)_65%,transparent)]">[ Need help? ]</p>
+                <p className="ed-mono mt-3 text-[12px] leading-[1.7] text-[color-mix(in_srgb,var(--ed-cream)_75%,transparent)]">
+                  If something doesn’t look right, reach out to our support team with your RMA number.
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  If something doesn’t look right, reach out to our support team
-                  with your RMA number.
-                </p>
-                <Button variant="outline" size="sm">
+                <Link
+                  to="/contact"
+                  className="ed-btn mt-4 h-12 px-6"
+                >
                   Contact support
-                </Button>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border bg-background shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-sm font-medium">
-                Status History
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Every change recorded against this return.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {data.statusHistory.map((entry, idx) => {
-                const statusKey = entry.to || entry.status;
-                const label = STATUS_LABELS[statusKey] || statusKey || "-";
-                const dateValue = entry.at || entry.createdAt;
-
-                return (
-                  <div key={idx} className="space-y-1 text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">
-                          {label}
-                        </span>
-                        {entry.by && (
-                          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                            by {entry.by}
-                          </span>
-                        )}
-                      </div>
-                      {dateValue && (
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(dateValue).toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                    {entry.note && (
-                      <p className="text-xs text-muted-foreground">
-                        {entry.note}
-                      </p>
-                    )}
-                    {idx !== data.statusHistory.length - 1 && (
-                      <Separator className="mt-2" />
-                    )}
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
+            </motion.div>
+          </aside>
         </div>
       </div>
     </div>
   );
 }
+
+const BTN_DARK = "ed-btn h-14 px-8";
+
+const EASE = [0.16, 1, 0.3, 1];
+
+const rise = (i) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.8, ease: EASE, delay: 0.1 + i * 0.07 },
+});

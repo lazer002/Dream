@@ -70,17 +70,19 @@ export async function sendEmail({
 
 /**
  * Order email
- * Gets the template and sends it.
+ * Gets the templates and sends it.
  */
 export async function sendOrderEmail({
   status,
   order,
   trackLink,
+  reason,
 }) {
   const { subject, text, html } = getEmailTemplate({
     status,
     order,
     trackLink,
+    reason,
   });
 
   return await sendEmail({

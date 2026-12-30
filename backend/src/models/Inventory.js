@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { catalogCacheInvalidation } from "../utils/cache.js";
 
 
 const inventorySchema = new mongoose.Schema(
@@ -80,5 +81,8 @@ inventorySchema.index({
   product: 1,
   active: 1,
 });
+
+// stock changes (orders, admin edits) also clear the cached catalog, which shows stock
+inventorySchema.plugin(catalogCacheInvalidation);
 
 export const Inventory = mongoose.model("Inventory", inventorySchema);

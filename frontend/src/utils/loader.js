@@ -1,37 +1,38 @@
-
-export const loadRazorpay = () => {
-  return new Promise((resolve) => {
-    if (window.Razorpay) {
+// Loads a third-party script once. Concurrent callers share the same <script>
+// tag instead of injecting duplicates.
+const loadScript = (src, isReady, { defer = false } = {}) =>
+  new Promise((resolve) => {
+    if (isReady()) {
       resolve(true); // already loaded
       return;
     }
 
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
+    let script = document.querySelector(`script[src="${src}"]`);
 
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-
-    document.body.appendChild(script);
-  });
-};
-
-export const loadGoogleScript = () => {
-  return new Promise((resolve) => {
-    if (window.google && window.google.accounts) {
-      resolve(true); // already loaded
-      return;
+    if (!script) {
+      script = document.createElement("script");
+      script.src = src;
+      script.async = true;
+      script.defer = defer;
+      document.body.appendChild(script);
     }
 
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-
-    document.body.appendChild(script);
+    script.addEventListener("load", () => resolve(isReady()), { once: true });
+    script.addEventListener(
+      "error",
+      () => {
+        // Allow a retry later (e.g. after a network hiccup).
+        script.remove();
+        resolve(false);
+      },
+      { once: true }
+    );
   });
-};
+
+export const loadRazorpay = () =>
+  loadScript("https://checkout.razorpay.com/v1/checkout.js", () => Boolean(window.Razorpay));
+
+export const loadGoogleScript = () =>
+  loadScript("https://accounts.google.com/gsi/client", () => Boolean(window.google?.accounts), {
+    defer: true,
+  });

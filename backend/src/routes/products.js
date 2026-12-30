@@ -5,6 +5,8 @@ import { Product } from '../models/Product.js'
 import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js'
 import { Category } from '../models/Category.js';
 import { Inventory } from "../models/Inventory.js";
+import { cacheResponse } from "../utils/cache.js";
+import { READ_PREF } from "../utils/readPreference.js";
 
 const router = express.Router()
 
@@ -151,7 +153,8 @@ router.get("/by-ids", async (req, res) => {
 
 
 
-router.get("/",optionalAuth, async (req, res) => {
+// same list for every visitor -> cached in Redis for 30s (cleared when products / stock change); `?q=` is never cached
+router.get("/", cacheResponse({ ttl: 30 }), optionalAuth, async (req, res) => {
   try {
     res.set("Cache-Control", "no-store");
 
@@ -204,6 +207,7 @@ if (typeof category === "string" && category && category !== "All") {
     $or: categoryConditions,
   })
     .select("_id name slug")
+    .read(READ_PREF)
     .lean();
 
   if (cat) {
@@ -341,13 +345,14 @@ if (typeof category === "string" && category && category !== "All") {
     // RUN COUNT + PRODUCTS IN PARALLEL
     const [total, products] =
       await Promise.all([
-        Product.countDocuments(filter),
+        Product.countDocuments(filter).read(READ_PREF),
 
         Product.find(filter)
           .populate("category", "name slug")
           .sort(sortOption)
           .skip(skip)
           .limit(limitNumber)
+          .read(READ_PREF)
           .lean(),
       ]);
 
@@ -365,6 +370,7 @@ if (typeof category === "string" && category && category !== "All") {
             active: true,
           })
             .select("product stock")
+            .read(READ_PREF)
             .lean()
         : [];
 
@@ -442,13 +448,15 @@ router.get("/search",optionalAuth, async (req, res) => {
 
 
 // Public Get Product
-router.get("/:publicId",optionalAuth, async (req, res) => {
+router.get("/:publicId", cacheResponse({ ttl: 30 }), optionalAuth, async (req, res) => {
   try {
     const product = await Product.findOne({
       publicId: req.params.publicId,
       published: true,
       active: true,
-    }).lean();
+    })
+      .read(READ_PREF)
+      .lean();
 
     if (!product) {
       return res.status(404).json({
@@ -459,7 +467,9 @@ router.get("/:publicId",optionalAuth, async (req, res) => {
     const inventory = await Inventory.findOne({
       product: product._id,
       active: true,
-    }).lean();
+    })
+      .read(READ_PREF)
+      .lean();
 
     res.json({
       ...product,

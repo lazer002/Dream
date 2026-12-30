@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
 
 import Home from "./pages/Home.jsx";
 import Products from "./pages/Products.jsx";
@@ -17,6 +17,7 @@ import Header from "./components/Header.jsx";
 import Footer from "./components/Footer.jsx";
 
 import { Toaster } from "react-hot-toast";
+import EdToaster from "@/components/EdToaster";
 import Checkout from "./pages/Checkout.jsx";
 import Profile from "./pages/Profile.jsx";
 import Collections from "./pages/Collections.jsx";
@@ -31,6 +32,8 @@ import ThankYouPage from "./pages/Thankyou.jsx";
 import SearchResultsPage from "./pages/Search.jsx";
 import BuildYourLookPage from "./pages/BuildYourLookPage.jsx";
 import ScrollManager from "./components/ScrollManager.jsx";
+import BrandLoader from "./components/BrandLoader.jsx";
+import TopProgress from "./components/TopProgress.jsx";
 import OrderDetails from "./pages/OrderDetails.jsx";
 
 // Admin pages are lazy-loaded so their code stays out of the storefront bundle.
@@ -49,18 +52,38 @@ const AdminReturns = lazy(() => import("./pages/admin/ReturnList.jsx"));
 const AdminReturnDetail = lazy(() => import("./pages/admin/ReturnDetail.jsx"));
 const AdminProductDetail = lazy(() => import("./pages/admin/ProductDetail.jsx"));
 const AdminBundleDetail = lazy(() => import("./pages/admin/BundleDetail.jsx"));
+const AdminCoupons = lazy(() => import("./pages/admin/Coupons.jsx"));
 
 // Suspense boundary per admin page (keeps the admin layout visible while a page loads)
 const adminPage = (page) => (
-  <Suspense fallback={null}>{page}</Suspense>
+  <Suspense fallback={<BrandLoader />}>{page}</Suspense>
 );
+// Unknown URLs show this instead of a blank page.
+function NotFound() {
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center bg-white px-6 py-20 text-center text-black">
+      <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-black/50">Error 404</p>
+      <h1 className="mt-3 text-3xl font-black uppercase tracking-tight md:text-5xl">Page not found</h1>
+      <p className="mt-4 max-w-sm text-sm text-black/60">
+        The page you are looking for doesn't exist or has moved.
+      </p>
+      <Link
+        to="/"
+        className="mt-8 inline-flex h-11 items-center justify-center bg-black px-8 text-[11px] font-bold uppercase tracking-[0.2em] text-white transition hover:bg-black/80"
+      >
+        Back to home
+      </Link>
+    </div>
+  );
+}
+
 // ✅ Protect admin routes
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
 
  
 
-  if (loading) return <div>Loading...</div>;
+  if (loading) return <BrandLoader fullScreen />;
 
   return user?.role === "admin"
     ? children
@@ -80,7 +103,8 @@ export default function App() {
 
   return (
     <CartProvider>
-      <div className="min-h-screen flex flex-col bg-gray-50 text-gray-900">
+      <div className={`min-h-screen flex flex-col ${isAdminRoute ? "bg-gray-50 text-gray-900" : "bg-[var(--ed-cream)] text-[var(--ed-brown)]"}`}>
+        <TopProgress />
         {/* Hide header/footer for admin + auth routes */}
         {!hideChrome && <Header />}
 
@@ -139,6 +163,7 @@ export default function App() {
               <Route path="bundles" element={adminPage(<ShowBundle />)} />
               <Route path="new/products" element={adminPage(<AdminAddProduct />)} />
               <Route path="users" element={adminPage(<AdminUsers />)} />
+              <Route path="coupons" element={adminPage(<AdminCoupons />)} />
               <Route path="category" element={adminPage(<CategoriesAdmin />)} />
               <Route path="orders" element={adminPage(<Orders />)} />
               <Route path="orders/:publicOrderId" element={adminPage(<OrderDetail />)} />
@@ -147,7 +172,11 @@ export default function App() {
               <Route  path="/admin/products/:publicId"  element={adminPage(<AdminProductDetail />)}/>
               <Route  path="bundles/:publicId"  element={adminPage(<AdminBundleDetail />)}
 />
+              <Route path="*" element={<NotFound />} />
             </Route>
+
+            {/* Unknown routes */}
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </div>
         </main>
@@ -155,11 +184,13 @@ export default function App() {
         {!hideChrome && <Footer />}
       </div>
 
-      {/* ✅ Global toaster */}
+      {/* ✅ Globals toaster : themed on the storefront, plain on admin */}
+      {isAdminRoute ? (
       <Toaster
         position="bottom-center"
           containerStyle={{
     bottom: "80px", // move higher from bottom
+    zIndex: 40000, // above popups (20000) and their dropdowns (30000)
   }}
         toastOptions={{
           style: {
@@ -172,6 +203,9 @@ export default function App() {
           },
         }}
       />
+      ) : (
+        <EdToaster />
+      )}
     </CartProvider>
   );
 }

@@ -10,17 +10,17 @@ import { Truck, Headphones, CreditCard } from "lucide-react";
 const FeaturesCarousel = () => {
   const features = [
     {
-      icon: <Truck className="w-12 h-12 text-gray-900 mx-auto" />,
+      icon: <Truck className="w-12 h-12 text-[var(--ed-orange)] mx-auto" />,
       title: "Free Product Shipping",
       description: "Available across India",
     },
     {
-      icon: <Headphones className="w-12 h-12 text-gray-900 mx-auto" />,
+      icon: <Headphones className="w-12 h-12 text-[var(--ed-orange)] mx-auto" />,
       title: "Helpful Customer Support",
       description: "Monday to Friday 10 am - 7 pm",
     },
     {
-      icon: <CreditCard className="w-12 h-12 text-gray-900 mx-auto" />,
+      icon: <CreditCard className="w-12 h-12 text-[var(--ed-orange)] mx-auto" />,
       title: "Secure & Smooth Payment",
       description: "Includes Credit Card, UPI, and COD",
     },
@@ -29,9 +29,9 @@ const FeaturesCarousel = () => {
   const [activeIndex, setActiveIndex] = useState(0);
 
   return (
-    <section className="py-16 bg-white">
+    <section className="bg-[var(--ed-cream)] py-16">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 text-center">
-        <h2 className="text-3xl sm:text-4xl font-bold mb-12 text-gray-900">
+        <h2 className="ed-display mb-12 text-[clamp(32px,4.4vw,56px)] text-[var(--ed-brown)]">
           Why Choose Us
         </h2>
 
@@ -53,15 +53,15 @@ const FeaturesCarousel = () => {
                 className={`p-8 flex flex-col items-center text-center transition-all duration-300 cursor-pointer
                   ${
                     index !== features.length - 1
-                      ? "border-r border-gray-300 lg:border-r"
+                      ? "border-r ed-hair lg:border-r"
                       : ""
                   }`}
               >
                 {feature.icon}
-                <h3 className="text-xl font-bold text-[16px] text-gray-900 mt-4 mb-2 uppercase">
+                <h3 className="ed-display mb-2 mt-4 text-[20px] text-[var(--ed-brown)]">
                   {feature.title}
                 </h3>
-                <p className="text-gray-700 font-bold text-[12px]">{feature.description}</p>
+                <p className="ed-mono text-[12px] leading-[1.7] text-[var(--ed-brown)]">{feature.description}</p>
               </div>
             </SwiperSlide>
           ))}
@@ -73,7 +73,7 @@ const FeaturesCarousel = () => {
             <span
               key={index}
               className={`w-3 h-3 rounded-full transition-all ${
-                activeIndex === index ? "bg-gray-900" : "bg-gray-300"
+                activeIndex === index ? "bg-[var(--ed-orange)]" : "bg-[var(--ed-tan)]"
               }`}
             />
           ))}

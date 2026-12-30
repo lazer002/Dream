@@ -425,6 +425,20 @@ const RETURN_STATUSES = [
   "cancelled",
 ];
 
+// Return status -> email template ("refund" requests use the "return" templates).
+// awaiting_shipment / inspecting / submitted / cancelled send nothing.
+function returnEmailTemplate(ret, status) {
+  const actions = [...new Set((ret.items || []).map((i) => i.action || "refund"))];
+  const action = actions.length === 1 ? actions[0] : "refund";
+  const kind = action === "refund" ? "return" : action;
+  if (status === "approved") return `${kind} approved`;
+  if (status === "rejected") return `${kind} rejected`;
+  if (status === "received") return action === "refund" ? "returned" : `${kind} processing`;
+  if (status === "refunded") return "refunded";
+  if (status === "completed") return { exchange: "exchanged", repair: "repaired" }[action] || null;
+  return null;
+}
+
 router.patch("/:id/status", requireAuth, requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
@@ -457,6 +471,20 @@ router.patch("/:id/status", requireAuth, requireAdmin, async (req, res) => {
     });
 
     const saved = await ret.save();
+
+    // Tell the customer about the steps they care about (not internal ones).
+    if (prevStatus !== status) {
+      const template = returnEmailTemplate(saved, status);
+      if (template) {
+        const order = await Order.findById(saved.orderId).lean().catch(() => null);
+        if (order?.email) {
+          const { subject, text, html } = getEmailTemplate({ status: template, order, reason: note });
+          sendEmail({ to: order.email, subject, text, html })
+            .then((r) => { if (!r.success) console.error("Return status email failed:", r.error); })
+      .catch((err) => console.error("Email error:", err.message));
+        }
+      }
+    }
 
     return res.json({ success: true, message: "Status updated", rma: saved });
   } catch (error) {

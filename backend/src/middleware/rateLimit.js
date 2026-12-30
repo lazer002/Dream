@@ -4,7 +4,68 @@
 // the real client behind nginx/ALB, not the proxy). Same limits for web and
 // app. Per-email OTP limits live in routes/auth.js (stored in the database).
 
-import rateLimit from "express-rate-limit";
+import rateLimit, { MemoryStore } from "express-rate-limit";
+import { getRedis, readyRedis } from "../utils/redis.js";
+
+/**
+ * Counts hits in Redis so the limit is shared by every server instance and survives restarts (the default
+ * in-memory store is per process: 3 instances would allow 3x the limit). Without REDIS_URL the default in-memory
+ * store is used. While Redis is down the limiter falls back to per-process counting (never blocks customers, never
+ * waits on a dead connection); `passOnStoreError` covers any other Redis error.
+ */
+class RedisRateStore {
+  constructor(prefix) {
+    this.prefix = `rl:${prefix}:`;
+    this.fallback = new MemoryStore();
+  }
+
+  init(options) {
+    this.windowMs = options.windowMs;
+    this.fallback.init(options);
+  }
+
+  async increment(key) {
+    const redis = readyRedis();
+
+    if (!redis) return this.fallback.increment(key);
+
+    const redisKey = this.prefix + key;
+
+    const [[, totalHits], [, ttl]] = await redis
+      .multi()
+      .incr(redisKey)
+      .pttl(redisKey)
+      .exec();
+
+    let remaining = ttl;
+
+    // first hit in the window (or a key that lost its expiry): start the window now
+    if (totalHits === 1 || ttl < 0) {
+      await redis.pexpire(redisKey, this.windowMs);
+      remaining = this.windowMs;
+    }
+
+    return { totalHits, resetTime: new Date(Date.now() + remaining) };
+  }
+
+  async decrement(key) {
+    const redis = readyRedis();
+
+    if (!redis) return this.fallback.decrement(key);
+
+    await redis.decr(this.prefix + key);
+  }
+
+  async resetKey(key) {
+    const redis = readyRedis();
+
+    if (!redis) return this.fallback.resetKey(key);
+
+    await redis.del(this.prefix + key);
+  }
+}
+
+let limiterCount = 0;
 
 const make = (windowMs, limit, message) =>
   rateLimit({
@@ -13,6 +74,9 @@ const make = (windowMs, limit, message) =>
     standardHeaders: "draft-7",
     legacyHeaders: false,
     message: { error: message, code: "RATE_LIMITED" },
+    ...(getRedis()
+      ? { store: new RedisRateStore(String(limiterCount++)), passOnStoreError: true }
+      : {}),
   });
 
 /** Everything under /api: generous, only stops floods/scrapers. */
@@ -32,6 +96,9 @@ export const orderLimiter = make(10 * 60 * 1000, 15, "Too many orders, try again
 
 /** Payment verification calls (each one hits the Razorpay API). */
 export const paymentCheckLimiter = make(15 * 60 * 1000, 40, "Too many requests");
+
+/** Checking discount codes (stops guessing codes). */
+export const couponCheckLimiter = make(15 * 60 * 1000, 30, "Too many code attempts, try again later");
 
 /** Anything that sends an email or creates a ticket (track-email, returns...). */
 export const emailActionLimiter = make(15 * 60 * 1000, 10, "Too many requests, try again later");

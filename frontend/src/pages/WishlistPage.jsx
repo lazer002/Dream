@@ -1,396 +1,202 @@
 // src/pages/WishlistPage.jsx
+//
+// Saved products and bundles. Editorial look (cream cards with angled photos, animated removal, shared quick view
+// for choosing a size). The data loading, stock checks and add-to-bag logic are unchanged.
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Heart, ShoppingBag, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Heart, ShoppingBag } from "lucide-react";
 import { toast } from "react-hot-toast";
 
 import { useWishlist } from "@/state/WishlistContext";
 import { useCart } from "@/state/CartContext";
-import { useGetProductsByIdsQuery, useGetBundleQuery } from "@/store/api";
+import { useGetBundleQuery, useGetProductsByIdsQuery, useGetProductsQuery } from "@/store/api";
+import QuickViewModal from "@/components/QuickViewModal";
+import Suggestions from "@/components/Suggestions";
+import { Magnetic, SplitHeading } from "@/components/home/Reveal";
+import { Arrow, ctaClass } from "@/components/home/editorial/shared";
+
+const EASE = [0.16, 1, 0.3, 1];
 
 /* =========================================================
    HELPERS
 ========================================================= */
 
-const getProductId = (product) =>
-  String(product?.publicId || product?._id || "");
+const getImage = (product) => product?.images?.[0] || product?.mainImage || "/placeholder.jpg";
 
-const getImage = (product) =>
-  product?.images?.[0] ||
-  product?.mainImage ||
-  "/placeholder.jpg";
-
-const getSecondImage = (product) =>
-  product?.images?.[1] || null;
-
-const getInventory = (product) =>
-  product?.inventory?.stock ||
-  product?.inventory ||
-  {};
+const getInventory = (product) => product?.inventory?.stock || product?.inventory || {};
 
 const getAvailableSizes = (product) => {
   const inventory = getInventory(product);
 
-  if (!inventory || typeof inventory !== "object") {
-    return [];
-  }
+  if (!inventory || typeof inventory !== "object") return [];
 
   return Object.entries(inventory)
     .filter(([, qty]) => Number(qty) > 0)
-    .map(([size, qty]) => ({
-      size,
-      quantity: Number(qty),
-    }));
+    .map(([size, qty]) => ({ size, quantity: Number(qty) }));
 };
 
 const isProductSoldOut = (product) => {
   const inventory = product?.inventory;
 
   const totalInventory =
-    inventory &&
-    typeof inventory === "object"
-      ? Object.values(inventory).reduce(
-          (total, qty) =>
-            total + Math.max(0, Number(qty) || 0),
-          0
-        )
+    inventory && typeof inventory === "object"
+      ? Object.values(inventory).reduce((total, qty) => total + Math.max(0, Number(qty) || 0), 0)
       : 0;
 
   return totalInventory <= 0;
 };
 
+const inr = (v) => `₹${Number(v || 0).toLocaleString("en-IN")}`;
+
 /* =========================================================
-   WISHLIST CARD
+   CARD
 ========================================================= */
 
-function WishlistCard({
-  product,
-  onRemove,
-    onAddToBag,
-  isBundle = false,
-}) {
+function WishlistCard({ product, index, onRemove, onAddToBag, isBundle = false }) {
   const navigate = useNavigate();
-  const productId = getProductId(product);
+  const productId = String(product?.publicId || product?._id || "");
   const image = getImage(product);
-  const secondImage = getSecondImage(product);
+  const secondImage = product?.images?.[1] || null;
+
   // Bundles have no single stock number; their page checks each product.
   const soldOut = isBundle ? false : isProductSoldOut(product);
-  const href = isBundle
-    ? `/collections/${product?.publicId}`
-    : `/product/${product?.publicId}`;
+  const href = isBundle ? `/collections/${product?.publicId}` : `/product/${product?.publicId}`;
 
   const price = Number(product?.price || 0);
-
-  const oldPrice = Number(
-    product?.oldPrice ||
-      product?.compareAtPrice ||
-      0
-  );
-
+  const oldPrice = Number(product?.oldPrice || product?.compareAtPrice || 0);
   const hasOldPrice = oldPrice > price;
+  const off = hasOldPrice ? Math.round(((oldPrice - price) / oldPrice) * 100) : 0;
+
+  const left = isBundle ? 0 : getAvailableSizes(product).reduce((s, x) => s + x.quantity, 0);
+  const low = !soldOut && !isBundle && left > 0 && left <= 3;
 
   return (
-    <article
-      className="
-        group
-        relative
-        w-full
-        overflow-hidden
-        rounded-[1.25rem]
-        bg-gray-100
-      "
+    <motion.article
+      layout
+      initial={{ opacity: 0, y: 40 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.3 } }}
+      transition={{ duration: 0.8, ease: EASE, delay: Math.min(index, 8) * 0.05 }}
+      className="group flex flex-col"
     >
-      <Link
-        to={href}
-        className="
-          relative
-          block
-          h-[58vh]
-          min-h-[430px]
-          max-h-[680px]
-          overflow-hidden
-        "
-      >
-        <img
-          src={image}
-          alt={product?.title || "Product"}
-          loading="lazy"
-          className={`
-            absolute
-            inset-0
-            h-full
-            w-full
-            object-cover
-            transition-all
-            duration-700
-            ease-out
-            group-hover:scale-[1.025]
-            ${
-              soldOut
-                ? "grayscale"
-                : ""
-            }
-          `}
-        />
-
-        {secondImage && (
+      <Link to={href} className="group relative flex flex-col">
+        <div className="ed-cut-tr relative isolate aspect-[3/4] overflow-hidden bg-[var(--ed-tan)]">
           <img
-            src={secondImage}
-            alt={`${product?.title || "Product"} alternate`}
+            src={image}
+            alt={product?.title || "Product"}
             loading="lazy"
-            className={`
-              absolute
-              inset-0
-              h-full
-              w-full
-              object-cover
-              opacity-0
-              transition-all
-              duration-700
-              ease-out
-              group-hover:scale-[1.025]
-              group-hover:opacity-100
-              ${
-                soldOut
-                  ? "grayscale"
-                  : ""
-              }
-            `}
+            className={`ed-tint h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105 ${
+              soldOut ? "opacity-60 grayscale-[20%]" : ""
+            }`}
           />
-        )}
 
-        <div
-          className="
-            pointer-events-none
-            absolute
-            inset-x-0
-            bottom-0
-            h-[55%]
-            bg-gradient-to-t
-            from-black/85
-            via-black/25
-            to-transparent
-          "
-        />
+          {/* second photo on hover, on its own isolated layer so the two photos never blend */}
+          {!soldOut && secondImage && (
+            <div className="absolute inset-0 isolate bg-[var(--ed-tan)] opacity-0 transition-opacity duration-500 group-hover:opacity-100">
+              <img
+                src={secondImage}
+                alt=""
+                loading="lazy"
+                className="ed-tint h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+            </div>
+          )}
 
-        <div
-          className="
-            absolute
-            left-3
-            top-3
-            z-20
-            flex
-            flex-col
-            gap-2
-          "
-        >
-          {soldOut ? (
-            <span
-              className="
-                rounded-full
-                bg-black/90
-                px-3
-                py-2
-                text-[10px]
-                font-bold
-                uppercase
-                tracking-[0.16em]
-                text-white
-                backdrop-blur-md
-              "
-            >
-              Sold Out
-            </span>
-          ) : (
-            <>
+          {!soldOut && (isBundle || product?.onSale || product?.isNew || product?.isNewProduct) && (
+            <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
+              {isBundle && (
+                <span className="ed-mono bg-[var(--ed-brown)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--ed-cream)]">
+                  Bundle
+                </span>
+              )}
               {product?.onSale && (
-                <span
-                  className="
-                    rounded-full
-                    bg-white
-                    px-3
-                    py-2
-                    text-[10px]
-                    font-bold
-                    uppercase
-                    tracking-[0.16em]
-                    text-black
-                  "
-                >
+                <span className="ed-mono bg-[var(--ed-orange)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-white">
                   Sale
                 </span>
               )}
-
-              {(product?.isNew ||
-                product?.isNewProduct) && (
-                <span
-                  className="
-                    rounded-full
-                    bg-black/90
-                    px-3
-                    py-2
-                    text-[10px]
-                    font-bold
-                    uppercase
-                    tracking-[0.16em]
-                    text-white
-                    backdrop-blur-md
-                  "
-                >
+              {(product?.isNew || product?.isNewProduct) && (
+                <span className="ed-mono bg-[var(--ed-brown)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--ed-cream)]">
                   New
                 </span>
               )}
-            </>
+            </div>
+          )}
+
+          {/* the filled heart is the remove button */}
+          <button
+            type="button"
+            aria-label="Remove from wishlist"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onRemove(productId);
+            }}
+            className="absolute right-3 top-[23%] z-10 flex h-9 w-9 items-center justify-center bg-[var(--ed-cream)] text-[var(--ed-brown)] transition-colors duration-300 hover:bg-[var(--ed-orange)] hover:text-white"
+          >
+            <Heart className="h-[16px] w-[16px] fill-current" />
+          </button>
+
+          {soldOut && (
+            <div className="absolute inset-x-0 bottom-0 bg-[var(--ed-brown)] px-3 py-3 text-center">
+              <span className="ed-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--ed-cream)]">
+                Out of stock
+              </span>
+            </div>
           )}
         </div>
 
-        <div
-          className="
-            absolute
-            right-3
-            top-3
-            z-20
-            rounded-full
-            bg-white/95
-            px-4
-            py-2.5
-            text-sm
-            font-bold
-            text-black
-            shadow-sm
-            backdrop-blur-md
-          "
-        >
-          ₹
-          {price.toLocaleString("en-IN")}
-        </div>
+        <div className="mt-4 space-y-1.5">
+          {(product?.category?.name || isBundle) && (
+            <p className="ed-eyebrow ed-muted text-[10px]">{isBundle ? "Bundle" : product.category.name}</p>
+          )}
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onRemove(productId);
-          }}
-          className="
-            absolute
-            right-3
-            bottom-3
-            z-30
-            flex
-            h-11
-            w-11
-            items-center
-            justify-center
-            rounded-full
-            bg-white/95
-            text-black
-            shadow-lg
-            backdrop-blur-md
-            transition-all
-            duration-300
-            hover:scale-110
-          "
-          aria-label="Remove from wishlist"
-        >
-          <Heart className="h-5 w-5 fill-black" />
-        </button>
-
-        <div
-          className="
-            absolute
-            inset-x-0
-            bottom-0
-            z-20
-            p-5
-            pr-16
-            text-white
-          "
-        >
-          <p className="mb-1 text-xs font-medium text-white/70">
-            {product?.collection ||
-              product?.category?.name ||
-              "Premium Collection"}
-          </p>
-
-          <h3
-            className="
-              line-clamp-2
-              text-[16px]
-              font-bold
-              leading-tight
-              tracking-tight
-              sm:text-[18px]
-            "
-          >
+          <h4 className="ed-display line-clamp-2 text-[clamp(17px,1.5vw,22px)] leading-[1.02] transition-colors duration-300 group-hover:text-[var(--ed-orange)]">
             {product?.title}
-          </h3>
+          </h4>
 
-          {hasOldPrice ? (
-            <p className="mt-3 text-xs text-white/60">
-              <span className="line-through">
-                ₹
-                {oldPrice.toLocaleString("en-IN")}
-              </span>
+          <div className="ed-mono flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1">
+            <span className="text-[13px] font-bold">₹ {price.toLocaleString("en-IN")}</span>
 
-              <span className="ml-2">
-                Inclusive of taxes
+            {hasOldPrice && (
+              <span className="ed-muted text-[11px] line-through">₹ {oldPrice.toLocaleString("en-IN")}</span>
+            )}
+
+            {off > 0 && (
+              <span className="bg-[var(--ed-orange)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                {off}% off
               </span>
-            </p>
-          ) : (
-            <p className="mt-3 text-xs text-white/60">
-              Inclusive of taxes
-            </p>
+            )}
+          </div>
+
+          {!soldOut && !isBundle && (
+            <div className="flex items-center gap-2 pt-0.5">
+              <span className={`h-1.5 w-1.5 rounded-full ${low ? "bg-[var(--ed-orange)]" : "bg-[var(--ed-brown)]"}`} />
+              <span
+                className={`ed-mono text-[10px] font-bold uppercase tracking-[0.06em] ${
+                  low ? "text-[var(--ed-orange)]" : "ed-muted"
+                }`}
+              >
+                {low ? `Only ${left} available` : "In stock"}
+              </span>
+            </div>
           )}
         </div>
       </Link>
 
-      <div
-        className="
-          absolute
-          bottom-4
-          left-4
-          right-4
-          z-40
-          translate-y-3
-          opacity-0
-          transition-all
-          duration-300
-          group-hover:translate-y-0
-          group-hover:opacity-100
-        "
+      <button
+        type="button"
+        disabled={soldOut}
+        onClick={() => (isBundle ? navigate(href) : onAddToBag(product))}
+        className={`ed-btn-line mt-4 w-full gap-2 ${
+          soldOut ? "" : "hover:!border-[var(--ed-orange)] hover:!bg-[var(--ed-orange)] hover:!text-white"
+        }`}
       >
-        <button
-          type="button"
-          disabled={soldOut}
-          onClick={() => (isBundle ? navigate(href) : onAddToBag(product))}
-          className={`
-            flex
-            w-full
-            items-center
-            justify-center
-            gap-2
-            rounded-full
-            px-5
-            py-3.5
-            text-sm
-            font-bold
-            shadow-xl
-            transition-all
-            ${
-              soldOut
-                ? "cursor-not-allowed bg-white/70 text-gray-400"
-                : "bg-white text-black hover:bg-black hover:text-white"
-            }
-          `}
-        >
-          <ShoppingBag className="h-4 w-4" />
-
-          {soldOut ? "Sold Out" : isBundle ? "Choose Sizes" : "Add to Bag"}
-        </button>
-      </div>
-    </article>
+        <ShoppingBag className="h-4 w-4" />
+        {soldOut ? "Sold out" : isBundle ? "Choose sizes" : "Add to bag"}
+      </button>
+    </motion.article>
   );
 }
 
@@ -398,19 +204,17 @@ function WishlistCard({
    SAVED BUNDLE (wishlist stores bundle publicIds too)
 ========================================================= */
 
-function WishlistBundleItem({ publicId, onRemove }) {
+function WishlistBundleItem({ publicId, index, onRemove }) {
   const { data: bundle, isError } = useGetBundleQuery(publicId);
 
   if (isError || !bundle?.publicId) return null;
 
-  const images = [
-    ...(bundle.mainImages || []),
-    ...(bundle.mainImage ? [bundle.mainImage] : []),
-  ].filter(Boolean);
+  const images = [...(bundle.mainImages || []), ...(bundle.mainImage ? [bundle.mainImage] : [])].filter(Boolean);
 
   return (
     <WishlistCard
       isBundle
+      index={index}
       product={{
         publicId: bundle.publicId,
         title: bundle.title,
@@ -424,205 +228,18 @@ function WishlistBundleItem({ publicId, onRemove }) {
   );
 }
 
-/* =========================================================
-   SKELETON
-========================================================= */
-
 function WishlistSkeleton() {
   return (
-    <div
-      className="
-        aspect-[4/5]
-        animate-pulse
-        rounded-[1.25rem]
-        bg-gray-100
-      "
-    />
-  );
-}
-
-/* =========================================================
-   SIZE MODAL
-========================================================= */
-
-function SizeModal({
-  product,
-  onClose,
-  onSelect,
-}) {
-  if (!product) return null;
-
-  const sizes = getAvailableSizes(product);
-
-  return (
-    <div
-      className="
-        fixed
-        inset-0
-        z-[100]
-        flex
-        items-end
-        justify-center
-        bg-black/50
-        p-4
-        backdrop-blur-sm
-        sm:items-center
-      "
-      onClick={onClose}
-    >
-      <div
-        className="
-          relative
-          w-full
-          max-w-md
-          rounded-[2rem]
-          bg-white
-          p-6
-          shadow-2xl
-        "
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={onClose}
-          className="
-            absolute
-            right-5
-            top-5
-            flex
-            h-9
-            w-9
-            items-center
-            justify-center
-            rounded-full
-            bg-gray-100
-            transition
-            hover:bg-black
-            hover:text-white
-          "
-        >
-          <X className="h-4 w-4" />
-        </button>
-
-        <div className="pr-12">
-          <p
-            className="
-              text-[10px]
-              font-bold
-              uppercase
-              tracking-[0.2em]
-              text-gray-400
-            "
-          >
-            Add to bag
-          </p>
-
-          <h2
-            className="
-              mt-2
-              text-xl
-              font-black
-              tracking-tight
-            "
-          >
-            {product.title}
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-500">
-            ₹
-            {Number(
-              product.price || 0
-            ).toLocaleString("en-IN")}
-          </p>
-        </div>
-
-        <div className="mt-6 flex gap-4">
-          <img
-            src={getImage(product)}
-            alt={product.title}
-            className="
-              h-24
-              w-20
-              rounded-2xl
-              object-cover
-            "
-          />
-
-          <div className="flex-1">
-            <p
-              className="
-                text-xs
-                font-bold
-                uppercase
-                tracking-[0.15em]
-                text-gray-500
-              "
-            >
-              Select size
-            </p>
-
-            {sizes.length === 0 ? (
-              <p className="mt-3 text-sm text-gray-500">
-                Sold out
-              </p>
-            ) : (
-              <div
-                className="
-                  mt-3
-                  grid
-                  grid-cols-3
-                  gap-2
-                "
-              >
-                {sizes.map(
-                  ({
-                    size,
-                    quantity,
-                  }) => (
-                    <button
-                      key={size}
-                      type="button"
-                      onClick={() =>
-                        onSelect(size)
-                      }
-                      className="
-                        rounded-xl
-                        border
-                        border-gray-200
-                        px-3
-                        py-3
-                        text-sm
-                        font-bold
-                        transition-all
-                        hover:border-black
-                        hover:bg-black
-                        hover:text-white
-                      "
-                    >
-                      {size}
-
-                      <span
-                        className="
-                          mt-0.5
-                          block
-                          text-[9px]
-                          font-normal
-                          opacity-50
-                        "
-                      >
-                        {quantity} left
-                      </span>
-                    </button>
-                  )
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="animate-pulse">
+      <div className="ed-cut-br aspect-[3/4] bg-[var(--ed-sand)]" />
+      <div className="mt-4 h-4 w-3/4 bg-[var(--ed-sand)]" />
+      <div className="mt-2 h-4 w-1/3 bg-[var(--ed-sand)]" />
+      <div className="mt-4 h-12 bg-[var(--ed-sand)]" />
     </div>
   );
 }
+
+const GRID = "grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 xl:grid-cols-4";
 
 /* =========================================================
    PAGE
@@ -631,41 +248,18 @@ function SizeModal({
 export default function WishlistPage() {
   const { add } = useCart();
 
-  const {
-    wishlist,
-    removeFromWishlist,
-    loading: wishlistLoading,
-  } = useWishlist();
+  const { wishlist, removeFromWishlist, loading: wishlistLoading } = useWishlist();
 
-  const [selectedProduct, setSelectedProduct] =
-    useState(null);
+  const [selectedProduct, setSelectedProduct] = useState(null);
 
-  /* =========================================================
-     WISHLIST PUBLIC IDS
-  ========================================================= */
+  /* WISHLIST PUBLIC IDS */
 
   const publicIds = useMemo(
-    () =>
-      Array.isArray(wishlist)
-        ? [
-            ...new Set(
-              wishlist
-                .map(String)
-                .filter(Boolean)
-            ),
-          ]
-        : [],
+    () => (Array.isArray(wishlist) ? [...new Set(wishlist.map(String).filter(Boolean))] : []),
     [wishlist]
   );
 
-  /* =========================================================
-     ONE REDUX REQUEST
-     
-     /products/by-ids?ids=id1,id2,id3
-     
-     NO Promise.all
-     NO api.get per product
-  ========================================================= */
+  /* ONE REQUEST: /products/by-ids?ids=id1,id2,id3 */
 
   const {
     data: productsData,
@@ -676,31 +270,18 @@ export default function WishlistPage() {
   });
 
   const products = useMemo(() => {
-    const items = Array.isArray(
-      productsData?.items
-    )
-      ? productsData.items
-      : [];
+    const items = Array.isArray(productsData?.items) ? productsData.items : [];
 
     const byPublicId = new Map();
-
     items.forEach((product) => {
       const id = product?.publicId;
-
-      if (id) {
-        byPublicId.set(
-          String(id),
-          product
-        );
-      }
+      if (id) byPublicId.set(String(id), product);
     });
 
-    return publicIds
-      .map((id) => byPublicId.get(id))
-      .filter(Boolean);
+    return publicIds.map((id) => byPublicId.get(id)).filter(Boolean);
   }, [productsData, publicIds]);
 
-    // Saved ids the product lookup didn't return are bundles.
+  // Saved ids the product lookup didn't return are bundles.
   const bundleIds = useMemo(() => {
     if (productsLoading || productsFetching) return [];
 
@@ -709,22 +290,19 @@ export default function WishlistPage() {
     return publicIds.filter((id) => !found.has(id));
   }, [publicIds, products, productsLoading, productsFetching]);
 
-  const loading =
-    wishlistLoading ||
-    productsLoading ||
-    productsFetching;
+  const loading = wishlistLoading || productsLoading || productsFetching;
 
-  /* =========================================================
-     REMOVE
-  ========================================================= */
+  // Ideas for an empty wishlist.
+  const { data: suggestionData } = useGetProductsQuery({ limit: 8 }, { skip: publicIds.length > 0 });
+  const suggestions = (suggestionData?.items || []).filter((p) => p.images?.[0]).slice(0, 8);
+
+  /* REMOVE */
 
   const handleRemove = async (publicId) => {
     await removeFromWishlist(publicId);
   };
 
-  /* =========================================================
-     ADD TO BAG
-  ========================================================= */
+  /* ADD TO BAG */
 
   const handleAddToBag = (product) => {
     if (isProductSoldOut(product)) {
@@ -739,32 +317,19 @@ export default function WishlistPage() {
       return;
     }
 
+    // One size left: add it straight away. Otherwise let the shopper pick in the quick view.
     if (sizes.length === 1) {
-      handleSizeSelect(
-        sizes[0].size,
-        product
-      );
+      handleSizeSelect(sizes[0].size, product);
       return;
     }
 
     setSelectedProduct(product);
   };
 
-  /* =========================================================
-     SIZE SELECT
-  ========================================================= */
-
-  const handleSizeSelect = async (
-    size,
-    product = selectedProduct
-  ) => {
+  const handleSizeSelect = async (size, product) => {
     if (!product) return;
 
-    const inventory = getInventory(product);
-
-    const quantity = Number(
-      inventory?.[size] || 0
-    );
+    const quantity = Number(getInventory(product)?.[size] || 0);
 
     if (quantity <= 0) {
       toast.error(`${size} is sold out`);
@@ -772,269 +337,120 @@ export default function WishlistPage() {
     }
 
     try {
-      await add(
-        product.publicId,
-        size,
-        1
-      );
-
-      setSelectedProduct(null);
-
-      toast.success("Added to bag");
+      await add(product.publicId, size, 1);
     } catch (error) {
-      console.error(
-        "ADD TO BAG ERROR:",
-        error
-      );
-
+      console.error("ADD TO BAG ERROR:", error);
       toast.error("Failed to add to bag");
     }
   };
 
-  /* =========================================================
-     COUNT
-  ========================================================= */
-
   const count = publicIds.length;
 
-  /* =========================================================
-     UI
-  ========================================================= */
-
   return (
-    <main className="min-h-screen bg-white">
-      <div
-        className="
-          mx-auto
-          max-w-[1800px]
-          px-4
-          py-10
-          sm:px-6
-          lg:px-10
-          lg:py-14
-        "
-      >
-        <div
-          className="
-            mb-8
-            flex
-            items-end
-            justify-between
-            gap-6
-            border-b
-            border-gray-100
-            pb-7
-          "
-        >
+    <main className="ed-mono min-h-screen text-[var(--ed-brown)]">
+      <div className="mx-auto max-w-[1500px] px-5 pb-24 pt-8 md:px-10 md:pt-12">
+        <header className="ed-hair mb-10 flex flex-col justify-between gap-6 border-b pb-8 sm:flex-row sm:items-end md:mb-14">
           <div>
-            <p
-              className="
-                mb-2
-                text-[11px]
-                font-semibold
-                uppercase
-                tracking-[0.3em]
-                text-gray-400
-              "
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, ease: EASE }}
+              className="ed-eyebrow mb-4 text-[var(--ed-orange)]"
             >
-              Your collection
-            </p>
-
-            <h1
-              className="
-                text-4xl
-                font-black
-                tracking-[-0.05em]
-                text-black
-                sm:text-5xl
-                lg:text-6xl
-              "
-            >
-              Wishlist
-            </h1>
+              [ YOUR COLLECTION ]
+            </motion.p>
+            <div className="flex items-end gap-4">
+              <SplitHeading
+                as="h1"
+                lines={["Wishlist"]}
+                className="ed-display text-[clamp(52px,10vw,150px)] text-[var(--ed-brown)]"
+              />
+              {count > 0 && (
+                <motion.span
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.6, ease: EASE, delay: 0.3 }}
+                  className="mb-2 flex h-9 min-w-9 items-center justify-center rounded-full bg-[var(--ed-orange)] px-3 text-[13px] font-bold text-white md:mb-5 md:h-11 md:min-w-11"
+                >
+                  {count}
+                </motion.span>
+              )}
+            </div>
           </div>
 
-          <p
-            className="
-              shrink-0
-              text-xs
-              font-semibold
-              uppercase
-              tracking-[0.15em]
-              text-gray-400
-            "
-          >
-            {count}{" "}
-            {count === 1 ? "Item" : "Items"}
-          </p>
-        </div>
+          <Magnetic>
+            <Link to="/products" className={`${ctaClass} uppercase`}>
+              <Arrow className="h-8 w-8" />
+              Continue shopping
+            </Link>
+          </Magnetic>
+        </header>
 
         {loading ? (
-          <div
-            className="
-              grid
-              grid-cols-2
-              gap-3
-              sm:grid-cols-2
-              md:grid-cols-3
-              lg:grid-cols-4
-              xl:grid-cols-5
-            "
-          >
-            {Array.from({
-              length: 10,
-            }).map((_, index) => (
-              <WishlistSkeleton
-                key={index}
-              />
+          <div className={GRID}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <WishlistSkeleton key={i} />
             ))}
           </div>
         ) : count === 0 ? (
-          <div
-            className="
-              flex
-              min-h-[60vh]
-              flex-col
-              items-center
-              justify-center
-              text-center
-            "
-          >
-            <div
-              className="
-                flex
-                h-24
-                w-24
-                items-center
-                justify-center
-                rounded-full
-                bg-gray-50
-              "
+          <div className="py-10 md:py-16">
+            <SplitHeading
+              lines={["Nothing", "saved yet"]}
+              className="ed-display text-[clamp(52px,11vw,170px)] text-[var(--ed-brown)]"
+            />
+            <motion.p
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, ease: EASE, delay: 0.4 }}
+              className="ed-muted mt-6 max-w-md text-[12px] leading-[1.8]"
             >
-              <Heart className="h-9 w-9" />
-            </div>
-
-            <p
-              className="
-                mt-7
-                text-[11px]
-                font-bold
-                uppercase
-                tracking-[0.25em]
-                text-gray-400
-              "
+              Tap the heart on anything you like and it will wait for you here.
+            </motion.p>
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, ease: EASE, delay: 0.5 }}
+              className="mt-8"
             >
-              Nothing saved yet
-            </p>
-
-            <h2
-              className="
-                mt-2
-                text-2xl
-                font-black
-                tracking-tight
-              "
-            >
-              Your wishlist is empty
-            </h2>
-
-            <p
-              className="
-                mt-3
-                max-w-sm
-                text-sm
-                leading-relaxed
-                text-gray-500
-              "
-            >
-              Save the pieces you love
-              and come back to them
-              whenever you're ready.
-            </p>
-
-            <Link
-              to="/products"
-              className="
-                mt-7
-                rounded-full
-                bg-black
-                px-7
-                py-3.5
-                text-sm
-                font-bold
-                text-white
-                transition
-                hover:bg-neutral-800
-              "
-            >
-              Explore Products
-            </Link>
+              <Magnetic className="inline-block">
+                <Link to="/products" className="ed-btn px-9">
+                  Explore products
+                </Link>
+              </Magnetic>
+            </motion.div>
           </div>
         ) : products.length === 0 && bundleIds.length === 0 ? (
-          <div
-            className="
-              flex
-              min-h-[50vh]
-              flex-col
-              items-center
-              justify-center
-              text-center
-            "
-          >
-            <Heart className="h-10 w-10" />
-
-            <h2 className="mt-5 text-2xl font-black">
-              Products unavailable
-            </h2>
-
-            <p className="mt-2 text-sm text-gray-500">
-              The saved products are no longer available.
-            </p>
+          <div className="py-16 text-center">
+            <Heart className="mx-auto h-10 w-10 text-[var(--ed-orange)]" />
+            <h2 className="ed-display mt-5 text-[clamp(32px,4.4vw,60px)]">Products unavailable</h2>
+            <p className="ed-muted mt-2 text-[12px]">The saved products are no longer available.</p>
           </div>
         ) : (
-          <div
-            className="
-              grid
-              grid-cols-2
-              gap-3
-              sm:grid-cols-2
-              md:grid-cols-3
-              lg:grid-cols-4
-              xl:grid-cols-5
-            "
-          >
-            {products.map((product) => (
-              <WishlistCard
-                key={
-                  product?.publicId ||
-                  product?._id
-                }
-                product={product}
-                                onRemove={handleRemove}
-                onAddToBag={handleAddToBag}
-              />
-            ))}
+          <div className={GRID}>
+            <AnimatePresence initial={false}>
+              {products.map((product, i) => (
+                <WishlistCard
+                  key={product?.publicId || product?._id}
+                  index={i}
+                  product={product}
+                  onRemove={handleRemove}
+                  onAddToBag={handleAddToBag}
+                />
+              ))}
 
-            {bundleIds.map((id) => (
-              <WishlistBundleItem
-                key={id}
-                publicId={id}
-                onRemove={handleRemove}
-              />
-            ))}
+              {bundleIds.map((id, i) => (
+                <WishlistBundleItem key={id} index={products.length + i} publicId={id} onRemove={handleRemove} />
+              ))}
+            </AnimatePresence>
           </div>
+        )}
+
+        {!loading && count === 0 && suggestions.length > 0 && (
+          <Suggestions products={suggestions} inline />
         )}
       </div>
 
-      {selectedProduct && (
-        <SizeModal
-          product={selectedProduct}
-          onClose={() =>
-            setSelectedProduct(null)
-          }
-          onSelect={handleSizeSelect}
-        />
-      )}
+      {selectedProduct && <QuickViewModal product={selectedProduct} onClose={() => setSelectedProduct(null)} />}
     </main>
   );
 }

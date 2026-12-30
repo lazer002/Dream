@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /* ---------- Context ---------- */
@@ -87,8 +88,10 @@ export function DialogTrigger({
 
 /* ---------- Portal ---------- */
 
+// Rendered on <body> so no parent stacking context (e.g. the sticky header) can cover it.
 export function DialogPortal({ children }) {
-  return <>{children}</>;
+  if (typeof document === "undefined") return null;
+  return createPortal(children, document.body);
 }
 
 /* ---------- Overlay ---------- */
@@ -117,6 +120,8 @@ export function DialogContent({
   children,
   ariaLabel = "Dialog",
   avoidCloseOnOverlay = false,
+  // Set when the content draws its own close button (otherwise two "X" buttons show).
+  hideCloseButton = false,
 }) {
   const { open, setOpen } = useDialog();
 
@@ -153,7 +158,7 @@ export function DialogContent({
     <DialogPortal>
       <div
         className="
-          fixed inset-0 z-50
+          fixed inset-0 z-[20000]
           flex items-center justify-center
           px-4 py-6
         "
@@ -215,6 +220,7 @@ export function DialogContent({
           {children}
 
           {/* Default close button */}
+          {!hideCloseButton && (
           <button
             type="button"
             onClick={() => setOpen(false)}
@@ -238,6 +244,7 @@ export function DialogContent({
           >
             <X className="h-4 w-4" />
           </button>
+          )}
         </div>
       </div>
     </DialogPortal>

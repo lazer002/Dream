@@ -6,6 +6,8 @@ import { Bundle } from "../models/Bundle.js";
 import { Product } from "../models/Product.js";
 import { requireAuth, requireAdmin, optionalAuth } from "../middleware/auth.js";
 import { Inventory } from "../models/Inventory.js";
+import { cacheResponse } from "../utils/cache.js";
+import { READ_PREF } from "../utils/readPreference.js";
 import {
   deleteSupabaseImages,
 
@@ -16,7 +18,7 @@ const router = express.Router();
    GET ALL BUNDLES
 ========================= */
 
-router.get("/",optionalAuth, async (req, res) => {
+router.get("/", cacheResponse({ ttl: 30 }), optionalAuth, async (req, res) => {
   try {
     const {
       category,
@@ -93,9 +95,10 @@ router.get("/",optionalAuth, async (req, res) => {
           (pageNumber - 1) * limitNumber
         )
         .limit(limitNumber)
+        .read(READ_PREF)
         .lean(),
 
-      Bundle.countDocuments(filter),
+      Bundle.countDocuments(filter).read(READ_PREF),
     ]);
 
     res.json({
@@ -124,15 +127,15 @@ router.get("/",optionalAuth, async (req, res) => {
    GET SINGLE BUNDLE
 ========================= */
 
-router.get("/:publicId", optionalAuth, async (req, res) => {
+router.get("/:publicId", cacheResponse({ ttl: 30 }), optionalAuth, async (req, res) => {
   try {
-    console.log(req.params.publicId);
 
     const bundle = await Bundle.findOne({
       publicId: req.params.publicId,
       published: true,
       active: true,
     })
+    .read(READ_PREF)
     .populate({
   path: "products",
   select:
@@ -158,6 +161,7 @@ router.get("/:publicId", optionalAuth, async (req, res) => {
       product: { $in: productIds },
     })
       .select("product sku stock")
+      .read(READ_PREF)
       .lean();
 
     const inventoryMap = new Map(

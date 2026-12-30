@@ -18,9 +18,9 @@ export default function LookSummary({
   onAddToCart,
 }) {
   return (
-    <aside className="sticky top-24 h-fit bg-white border rounded-[32px] p-7 shadow-xl">
+    <aside className="sticky top-24 h-fit bg-[var(--ed-brown)] text-[var(--ed-cream)] p-7">
 
-      <h2 className="text-2xl font-black">
+      <h2 className="ed-display text-[26px]">
         Your Look
       </h2>
 
@@ -45,6 +45,7 @@ export default function LookSummary({
     items-center
     gap-3
     border-b
+    border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)]
     pb-3
   "
 >
@@ -54,42 +55,41 @@ export default function LookSummary({
     className="
       w-12
       h-12
-      rounded-lg
       object-cover
     "
   />
 
   <div className="flex-1">
-    <p className="font-medium text-sm">
+    <p className="ed-display text-[15px]">
       {product.title}
     </p>
 
-    <p className="text-xs text-neutral-500">
+    <p className="ed-mono text-[11px] opacity-70">
       Size: {selectedSizes[product._id]}
     </p>
   </div>
 
-  <p className="font-semibold">
+  <p className="ed-mono text-[13px] font-bold">
     ₹{product.price}
   </p>
 </div>
         ))}
       </div>
 
-      <div className="mt-8 space-y-2">
+      <div className="ed-mono mt-8 space-y-2 text-[12px]">
         <div className="flex justify-between">
           <span>Subtotal</span>
           <span>₹{subtotal}</span>
         </div>
 
-        <div className="flex justify-between text-green-600">
+        <div className="flex justify-between text-[var(--ed-orange)]">
           <span>Bundle Saving</span>
           <span>
             -₹{discount.toFixed(0)}
           </span>
         </div>
 
-        <div className="flex justify-between text-xl font-black">
+        <div className="ed-display flex justify-between text-[28px]">
           <span>Total</span>
           <span>
             ₹{total.toFixed(0)}
@@ -100,7 +100,7 @@ export default function LookSummary({
       <button
         disabled={!products.length}
         onClick={onAddToCart}
-        className="mt-8 w-full py-4 rounded-full bg-black text-white font-semibold disabled:opacity-40"
+        className="ed-btn mt-8 w-full"
       >
         ADD LOOK TO CART
       </button>

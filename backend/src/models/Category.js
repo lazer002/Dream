@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { catalogCacheInvalidation } from "../utils/cache.js";
 
 const categorySchema = new mongoose.Schema(
   {
@@ -16,5 +17,7 @@ categorySchema.pre("save", function (next) {
   }
   next();
 });
+
+categorySchema.plugin(catalogCacheInvalidation);
 
 export const Category = mongoose.model("Category", categorySchema);

@@ -5,6 +5,12 @@ import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { User } from "../models/User.js";
 import { Product } from "../models/Product.js";
 import { Order } from "../models/Order.js";
+import { cacheResponse } from "../utils/cache.js";
+import { READ_PREF } from "../utils/readPreference.js";
+
+// The dashboard's heavy aggregations read from a secondary (see utils/readPreference.js) so they don't load the
+// primary that is taking orders.
+const orderAgg = (pipeline) => Order.aggregate(pipeline).read(READ_PREF);
 
 const router = express.Router();
 
@@ -39,7 +45,8 @@ const buildDateRange = (days) => {
   return dates;
 };
 
-router.get("/", requireAuth, requireAdmin, async (req, res) => {
+// the dashboard runs ~14 aggregations over all orders: cached for 60s (admin-only route, same data for every admin)
+router.get("/", requireAuth, requireAdmin, cacheResponse({ ttl: 60, scope: "ttl" }), async (req, res) => {
   try {
     const requestedRange = Number(req.query.range || 30);
 
@@ -121,7 +128,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const grossRevenueResult = await Order.aggregate([
+    const grossRevenueResult = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -169,7 +176,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const paidRevenueResult = await Order.aggregate([
+    const paidRevenueResult = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -210,7 +217,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const dailyRevenue = await Order.aggregate([
+    const dailyRevenue = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -318,7 +325,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const orderStatusData = await Order.aggregate([
+    const orderStatusData = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -355,7 +362,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const paymentStatusData = await Order.aggregate([
+    const paymentStatusData = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -392,7 +399,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const fulfillmentData = await Order.aggregate([
+    const fulfillmentData = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -425,7 +432,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const sourceData = await Order.aggregate([
+    const sourceData = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -464,7 +471,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const topProductsResult = await Order.aggregate([
+    const topProductsResult = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -543,7 +550,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-   const topCategories = await Order.aggregate([
+   const topCategories = await orderAgg([
   {
     $match: {
       createdAt: {
@@ -692,7 +699,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
         },
       }),
 
-      Order.aggregate([
+      orderAgg([
         {
           $match: {
             createdAt: {
@@ -739,7 +746,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const previousRevenueResult = await Order.aggregate([
+    const previousRevenueResult = await orderAgg([
       {
         $match: {
           createdAt: {
@@ -827,7 +834,7 @@ router.get("/", requireAuth, requireAdmin, async (req, res) => {
     |--------------------------------------------------------------------------
     */
 
-    const itemMetricsResult = await Order.aggregate([
+    const itemMetricsResult = await orderAgg([
       {
         $match: {
           createdAt: {

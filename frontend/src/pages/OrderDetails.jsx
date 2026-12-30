@@ -1,13 +1,12 @@
 import React, { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronUp,
-  Clipboard,
   Copy,
-  FileText,
   Headphones,
   MapPin,
   Navigation,
@@ -20,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  Navigate,
   useLocation,
   useNavigate,
   useParams,
@@ -28,6 +28,9 @@ import {
 import toast from "react-hot-toast";
 
 import { errorMessage } from "@/utils/session";
+import { useAuth } from "../state/AuthContext.jsx";
+import { SplitHeading } from "@/components/home/Reveal";
+import Stepper from "@/components/orders/Stepper";
 
 import {
   useTrackOrderQuery,
@@ -90,16 +93,30 @@ const DISPLAY_STEPS = [
   },
 ];
 
+// Return / exchange / repair statuses only happen after delivery.
+const isAfterSalesStatus = (status) =>
+  /^(return|exchange|repair)|^(returned|refunded|exchanged|repaired)$/.test(
+    String(status || "")
+      .toLowerCase()
+      .replace(/_/g, " ")
+  );
+
 const getDisplayIndex = (status) => {
   const normalized = String(
     status || ""
-  ).toLowerCase();
+  )
+    .toLowerCase()
+    .replace(/_/g, " ");
 
   if (
     normalized === "cancelled" ||
     normalized === "canceled"
   ) {
     return -1;
+  }
+
+  if (isAfterSalesStatus(normalized)) {
+    return 3;
   }
 
   const index =
@@ -119,6 +136,13 @@ const normalizeStatus = (status) =>
     .replace(/_/g, " ");
 
 const getCurrentStatus = (order) => {
+  // orderStatus is the source of truth; history is only a fallback.
+  if (order?.orderStatus) {
+    return normalizeStatus(
+      order.orderStatus
+    );
+  }
+
   if (
     Array.isArray(order?.statusHistory) &&
     order.statusHistory.length
@@ -154,1168 +178,552 @@ const getItemSize = (item) =>
   item?.size ||
   "OS";
 
-function ProgressTimeline({
-  order,
-  currentStatus,
-}) {
-  const displayIndex =
-    getDisplayIndex(currentStatus);
+const EASE = [0.16, 1, 0.3, 1];
 
-  if (
-    currentStatus === "cancelled" ||
-    currentStatus === "canceled"
-  ) {
+const rise = (i) => ({
+  initial: { opacity: 0, y: 24 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.8, ease: EASE, delay: 0.1 + i * 0.07 },
+});
+
+const STEP_ICONS = {
+  placed: Package,
+  confirmed: CheckCircle2,
+  shipped: Truck,
+  delivered: ShoppingBag,
+};
+
+const CHIP = "ed-mono bg-[var(--ed-sand)] px-2.5 py-1 text-[11px] font-bold";
+
+function ProgressTimeline({ order, currentStatus }) {
+  const displayIndex = getDisplayIndex(currentStatus);
+
+  if (currentStatus === "cancelled" || currentStatus === "canceled") {
     return null;
   }
 
+  const steps = DISPLAY_STEPS.map((step, index) => {
+    // First history entry that belongs to this step
+    // (history indexes don't line up with the 4 display steps).
+    const historyItem = Array.isArray(order?.statusHistory)
+      ? order.statusHistory.find(
+          (entry) =>
+            !isAfterSalesStatus(entry?.status) &&
+            getDisplayIndex(entry?.status) === index
+        )
+      : null;
+
+    return {
+      key: step.key,
+      title: step.title,
+      icon: STEP_ICONS[step.key],
+      meta: historyItem?.updatedAt
+        ? formatDate(historyItem.updatedAt)
+        : index === 0
+          ? formatDate(order?.createdAt)
+          : "—",
+    };
+  });
+
   return (
-    <div className="mt-8">
-      <div className="relative">
-        {/* TRACK */}
-        <div
-          className="
-            absolute
-            left-[12.5%]
-            right-[12.5%]
-            top-[11px]
-            h-[2px]
-            bg-[#E0E0E0]
-          "
-        />
-
-        <div
-          className="
-            absolute
-            left-[12.5%]
-            top-[11px]
-            h-[2px]
-            bg-[#176B2A]
-            transition-all
-            duration-500
-          "
-          style={{
-            width:
-              displayIndex <= 0
-                ? "0%"
-                : displayIndex === 1
-                ? "25%"
-                : displayIndex === 2
-                ? "58.33%"
-                : "75%",
-          }}
-        />
-
-        <div className="relative grid grid-cols-4">
-          {DISPLAY_STEPS.map(
-            (step, index) => {
-              const active =
-                index <= displayIndex;
-
-              const historyItem =
-                order?.statusHistory?.[
-                  index
-                ];
-
-              return (
-                <div
-                  key={step.key}
-                  className="flex min-w-0 flex-col items-center"
-                >
-                  <div
-                    className={`
-                      flex
-                      h-[22px]
-                      w-[22px]
-                      items-center
-                      justify-center
-                      rounded-full
-                      border
-                      transition-all
-                      duration-300
-                      ${
-                        active
-                          ? "border-[#176B2A] bg-[#176B2A]"
-                          : "border-[#D8D8D8] bg-white"
-                      }
-                    `}
-                  >
-                    {active && (
-                      <Check
-                        className="h-3 w-3 text-white"
-                      />
-                    )}
-                  </div>
-
-                  <p
-                    className={`
-                      mt-2
-                      text-center
-                      text-[9px]
-                      leading-3
-                      ${
-                        active
-                          ? "font-bold text-[#222]"
-                          : "font-medium text-gray-400"
-                      }
-                    `}
-                  >
-                    {step.title}
-                  </p>
-
-                  <p className="mt-1 text-center text-[8px] text-gray-400">
-                    {historyItem?.updatedAt
-                      ? formatDate(
-                          historyItem.updatedAt
-                        )
-                      : index <= displayIndex
-                      ? formatDate(
-                          order?.createdAt
-                        )
-                      : "—"}
-                  </p>
-                </div>
-              );
-            }
-          )}
-        </div>
-      </div>
+    <div className="mt-10">
+      <Stepper steps={steps} current={displayIndex} />
     </div>
   );
 }
 
-function StatusCard({
-  order,
-  currentStatus,
-}) {
-  const delivered =
-    currentStatus === "delivered";
+function StatusCard({ order, currentStatus, onTrack }) {
+  const delivered = currentStatus === "delivered";
+  const cancelled = currentStatus === "cancelled" || currentStatus === "canceled";
+  const outForDelivery = currentStatus === "out for delivery";
+  const afterSales = isAfterSalesStatus(currentStatus);
 
-  const cancelled =
-    currentStatus === "cancelled" ||
-    currentStatus === "canceled";
+  const statusLabel = currentStatus.replace(/\b\w/g, (char) => char.toUpperCase());
 
-  const outForDelivery =
-    currentStatus === "out for delivery";
+  const deliveredDate = order?.statusHistory?.find(
+    (item) => normalizeStatus(item?.status) === "delivered"
+  )?.updatedAt;
 
-  const deliveredDate =
-    order?.statusHistory?.find(
-      (item) =>
-        normalizeStatus(item?.status) ===
-        "delivered"
-    )?.updatedAt;
+  const headline = cancelled
+    ? "Cancelled"
+    : afterSales
+      ? statusLabel
+      : delivered
+        ? "Delivered"
+        : outForDelivery
+          ? "Out for delivery"
+          : "Order in progress";
 
   return (
-    <section
-      className="
-        rounded-xl
-        border
-        border-[#D8D8D8]
-        bg-white
-        p-5
-        sm:p-6
-      "
+    <motion.section
+      initial={{ opacity: 0, y: 40 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.8, ease: EASE }}
+      className="ed-panel-line p-6 sm:p-8"
     >
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <p className="ed-eyebrow text-[var(--ed-orange)]">[ STATUS ]</p>
+          <div className="mt-2 flex items-center gap-3">
             <h2
-              className={`
-                text-sm
-                font-black
-                ${
-                  cancelled
-                    ? "text-[#B42318]"
-                    : "text-[#176B2A]"
-                }
-              `}
+              className={`ed-display text-[clamp(32px,3.6vw,52px)] ${
+                cancelled ? "text-[#C42A1F]" : "text-[var(--ed-brown)]"
+              }`}
             >
-              {cancelled
-                ? "Cancelled"
-                : delivered
-                ? "Delivered"
-                : outForDelivery
-                ? "Out for Delivery"
-                : "Order in Progress"}
+              {headline}
             </h2>
-
             {delivered && (
-              <span
-                className="
-                  flex
-                  h-5
-                  w-5
-                  items-center
-                  justify-center
-                  rounded-full
-                  bg-[#B6FF2E]
-                "
-              >
-                <Check className="h-3 w-3" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ed-orange)] text-white">
+                <Check className="h-4 w-4" />
               </span>
             )}
           </div>
 
-          <p className="mt-1 max-w-xl text-xs leading-5 text-gray-500">
+          <p className="ed-mono ed-muted mt-3 max-w-xl text-[12px] leading-[1.7]">
             {delivered
-              ? `Your order was delivered on ${formatDate(
-                  deliveredDate
-                )}.`
+              ? deliveredDate
+                ? `Your order was delivered on ${formatDate(deliveredDate)}.`
+                : "Your order has been delivered."
               : cancelled
-              ? "This order has been cancelled."
-              : "Your order is moving through our delivery network."}
+                ? "This order has been cancelled."
+                : afterSales
+                  ? "Your request is being handled by our team. We'll update you."
+                  : order?.estimatedDelivery
+                    ? `Estimated delivery: ${formatDate(order.estimatedDelivery)}.`
+                    : "Your order is moving through our delivery network. We'll update you."}
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() =>
-            toast("Order tracking can be connected here.")
-          }
-          className="
-            inline-flex
-            shrink-0
-            items-center
-            justify-center
-            gap-2
-            rounded-lg
-            border
-            border-gray-200
-            px-4
-            py-2.5
-            text-[9px]
-            font-black
-            uppercase
-            tracking-[0.15em]
-            transition
-            hover:border-black
-          "
+          onClick={onTrack}
+          className="ed-btn h-12 shrink-0 self-start px-7"
         >
-          <Navigation className="h-3.5 w-3.5" />
-          Track Order
+          <Navigation className="h-4 w-4" />
+          Track order
         </button>
       </div>
 
-      <ProgressTimeline
-        order={order}
-        currentStatus={currentStatus}
-      />
-    </section>
+      <ProgressTimeline order={order} currentStatus={currentStatus} />
+    </motion.section>
   );
 }
 
 function AddressCard({ address }) {
   return (
-    <section
-      className="
-        rounded-xl
-        border
-        border-[#D8D8D8]
-        bg-white
-        p-5
-        sm:p-6
-      "
+    <motion.section
+      initial={{ opacity: 0, y: 40 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.8, ease: EASE }}
+      className="ed-panel-line p-6 sm:p-8"
     >
       <div className="flex items-start gap-4">
-        <div
-          className="
-            flex
-            h-10
-            w-10
-            shrink-0
-            items-center
-            justify-center
-            rounded-full
-            bg-[#F1F8E9]
-          "
-        >
-          <MapPin className="h-4 w-4 text-[#176B2A]" />
-        </div>
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-orange)] text-white">
+          <MapPin className="h-5 w-5" />
+        </span>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-black">
-                Delivery Address
-              </h2>
+          <h2 className="ed-display text-[26px]">Delivery address</h2>
 
-              <p className="mt-3 text-sm font-bold">
-                {[
-                  address?.firstName,
-                  address?.lastName,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || "—"}
-              </p>
+          <p className="ed-mono mt-3 text-[13px] font-bold">
+            {[address?.firstName, address?.lastName].filter(Boolean).join(" ") || "—"}
+          </p>
 
-              <p className="mt-1 text-sm text-gray-500">
-                {address?.address ||
-                  "Address not available"}
-              </p>
+          <p className="ed-mono ed-muted mt-1 text-[12px] leading-[1.7]">{address?.address || "Address not available"}</p>
 
-              <p className="mt-1 text-sm text-gray-500">
-                {[
-                  address?.apartment,
-                  address?.city,
-                  address?.state,
-                  address?.pincode ||
-                    address?.zip,
-                  address?.country,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </p>
+          <p className="ed-mono ed-muted text-[12px] leading-[1.7]">
+            {[address?.apartment, address?.city, address?.state, address?.pincode || address?.zip, address?.country]
+              .filter(Boolean)
+              .join(", ")}
+          </p>
 
-              {address?.phone && (
-                <p className="mt-2 text-sm font-medium text-black">
-                  {address.phone}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                toast("Address change can be connected here.")
-              }
-              className="
-                shrink-0
-                text-[10px]
-                font-black
-                uppercase
-                tracking-[0.15em]
-                text-[#176B2A]
-              "
-            >
-              Change
-            </button>
-          </div>
+          {address?.phone && <p className="ed-mono mt-2 text-[12px] font-bold">{address.phone}</p>}
         </div>
       </div>
-    </section>
+    </motion.section>
   );
 }
 
-function BundleItems({
-  products,
-}) {
+function BundleItems({ products }) {
   return (
-    <div
-      className="
-        mt-4
-        overflow-hidden
-        rounded-lg
-        border
-        border-gray-200
-        bg-[#FAFAFA]
-      "
+    <motion.div
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: 0.4, ease: EASE }}
+      className="overflow-hidden"
     >
-      {products.map((sub, index) => (
-        <div
-          key={
-            sub?._id ||
-            sub?.productId ||
-            index
-          }
-          className={`
-            flex
-            items-center
-            gap-3
-            px-3
-            py-3
-            ${
-              index !==
-              products.length - 1
-                ? "border-b border-gray-200"
-                : ""
-            }
-          `}
-        >
-          <img
-            src={getImage(sub)}
-            alt={sub?.title || "Product"}
-            className="
-              h-10
-              w-10
-              shrink-0
-              rounded-md
-              bg-white
-              object-cover
-            "
-          />
-
-          <span className="w-5 text-[9px] text-gray-400">
-            {index + 1}.
-          </span>
-
-          <p className="min-w-0 flex-1 truncate text-xs font-semibold">
-            {sub?.title ||
-              sub?.product?.title ||
-              "Product"}
-          </p>
-
-          <p className="shrink-0 text-[9px] text-gray-500">
-            Qty: {sub?.quantity || 1}
-          </p>
-        </div>
-      ))}
-    </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {products.map((sub, index) => (
+          <div
+            key={sub?._id || sub?.productId || index}
+            className="flex items-center gap-3 bg-[var(--ed-sand)] p-2.5"
+          >
+            <img
+              src={getImage(sub)}
+              alt={sub?.title || "Product"}
+              className="ed-tint h-16 w-12 shrink-0 bg-[var(--ed-tan)] object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="ed-mono line-clamp-2 text-[11px] font-bold leading-snug">
+                {sub?.title || sub?.product?.title || "Product"}
+              </p>
+              <p className="ed-eyebrow ed-muted mt-1 !font-normal">
+                Qty {sub?.quantity || 1}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </motion.div>
   );
 }
 
-function OrderItem({
-  item,
-  index,
-  expanded,
-  onToggle,
-}) {
+function OrderItem({ item, index, expanded, onToggle, onReturn }) {
   const bundle = isBundle(item);
 
-  const paidPrice = Number(
-    item?.total ||
-      item?.price ||
-      0
-  );
-
-  const quantity = Number(
-    item?.quantity || 1
-  );
+  const paidPrice = Number(item?.total || item?.price || 0);
+  const quantity = Number(item?.quantity || 1);
 
   const originalPrice = bundle
     ? Number(item?.price || paidPrice)
-    : Number(item?.price || paidPrice) *
-      quantity;
+    : Number(item?.price || paidPrice) * quantity;
 
-  const hasDiscount =
-    originalPrice > paidPrice;
-
-  const discountAmount = Math.max(
-    originalPrice - paidPrice,
-    0
-  );
+  const hasDiscount = originalPrice > paidPrice;
+  const discountAmount = Math.max(originalPrice - paidPrice, 0);
 
   return (
-    <div
-      className="
-        rounded-xl
-        border
-        border-[#E5E5E5]
-        bg-white
-        p-4
-      "
+    <motion.div
+      initial={{ opacity: 0, y: 36 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "0px 0px -6% 0px" }}
+      transition={{ duration: 0.7, ease: EASE, delay: Math.min(index, 4) * 0.06 }}
+      className="ed-panel-line p-4 transition-colors hover:border-[var(--ed-brown)] sm:p-5"
     >
-      <div className="flex gap-4">
+      <div className="flex gap-4 sm:gap-5">
         <img
           src={getImage(item)}
           alt={item?.title || "Product"}
-          className="
-            h-28
-            w-24
-            shrink-0
-            rounded-xl
-            bg-[#F7F7F7]
-            object-cover
-            sm:h-32
-            sm:w-28
-          "
+          className="ed-cut-tr ed-tint h-32 w-24 shrink-0 bg-[var(--ed-tan)] object-cover sm:h-40 sm:w-32"
         />
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               {bundle && (
-                <span
-                  className="
-                    inline-flex
-                    rounded-md
-                    bg-[#EAF5DD]
-                    px-2
-                    py-1
-                    text-[8px]
-                    font-black
-                    uppercase
-                    tracking-[0.12em]
-                    text-[#176B2A]
-                  "
-                >
-                  Bundle (
-                  {item.bundleProducts.length}{" "}
-                  Items)
+                <span className="ed-mono inline-flex bg-[var(--ed-brown)] px-2.5 py-1 text-[10px] font-bold uppercase text-[var(--ed-cream)]">
+                  Bundle ({item.bundleProducts.length} items)
                 </span>
               )}
 
-              <h3 className="mt-1 line-clamp-2 text-sm font-black">
-                {item?.title ||
-                  "GARRIB Product"}
+              <h3 className="ed-display mt-1.5 line-clamp-2 text-[clamp(18px,1.8vw,24px)] !leading-[1.05]">
+                {item?.title || "ENDPOINT Product"}
               </h3>
 
-              {!bundle && (
-                <>
-                  <p className="mt-2 text-xs text-gray-500">
-                    Size: {getItemSize(item)}
-                  </p>
-
-                  {item?.color && (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Color: {item.color}
-                    </p>
-                  )}
-
-                  <p className="mt-1 text-xs text-gray-500">
-                    Qty: {quantity}
-                  </p>
-                </>
-              )}
-
-              {bundle && (
-                <>
-                  <p className="mt-2 text-xs text-gray-500">
-                    {item.bundleProducts.length}{" "}
-                    Items
-                  </p>
-
-                  <p className="mt-1 text-xs text-gray-500">
-                    Qty: {quantity}
-                  </p>
-                </>
-              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {!bundle && <span className={CHIP}>Size {getItemSize(item)}</span>}
+                {!bundle && item?.color && <span className={CHIP}>{item.color}</span>}
+                {bundle && <span className={CHIP}>{item.bundleProducts.length} items</span>}
+                <span className={CHIP}>Qty {quantity}</span>
+              </div>
             </div>
 
-            <div className="shrink-0 text-right">
-              <div className="flex flex-col items-end">
-                {hasDiscount && (
-                  <span className="text-xs text-gray-400 line-through">
-                    {formatPrice(
-                      originalPrice
-                    )}
-                  </span>
-                )}
-
-                <span className="text-lg font-black">
-                  {formatPrice(paidPrice)}
-                </span>
-              </div>
-
+            <div className="shrink-0 sm:text-right">
+              {hasDiscount && <p className="ed-mono ed-muted text-[11px] line-through">{formatPrice(originalPrice)}</p>}
+              <p className="ed-display text-[26px]">{formatPrice(paidPrice)}</p>
               {hasDiscount && (
-                <p className="mt-1 text-[9px] font-bold text-[#176B2A]">
-                  You save{" "}
-                  {formatPrice(
-                    discountAmount
-                  )}
-                </p>
+                <p className="ed-mono mt-1 text-[11px] font-bold text-[#C42A1F]">You save {formatPrice(discountAmount)}</p>
               )}
-
-              <p className="mt-1 text-[9px] font-medium capitalize text-gray-400">
-                {item?.status ||
-                  "Confirmed"}
-              </p>
+              {item?.status && (
+                <p className="ed-mono ed-muted mt-1 text-[11px] capitalize">{item.status}</p>
+              )}
             </div>
           </div>
 
-          {bundle && (
-            <button
-              type="button"
-              onClick={onToggle}
-              className="
-                mt-4
-                flex
-                items-center
-                gap-1.5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.12em]
-                text-[#176B2A]
-              "
-            >
-              {expanded
-                ? "Hide bundle items"
-                : `${item.bundleProducts.length} items in this bundle`}
-
-              {expanded ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-          )}
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
+            {bundle ? (
+              <button
+                type="button"
+                onClick={onToggle}
+                aria-expanded={expanded}
+                className="ed-mono flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.02em] transition hover:text-[var(--ed-orange)]"
+              >
+                <Package className="h-4 w-4" />
+                {expanded ? "Hide bundle items" : `View ${item.bundleProducts.length} bundle items`}
+                <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? "rotate-180" : ""}`} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onReturn}
+                className="ed-btn-line h-10 gap-2 px-5 text-[11px]"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Return / Exchange
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {bundle && expanded && (
-        <BundleItems
-          products={
-            item.bundleProducts
-          }
-        />
-      )}
-
-      <div
-        className="
-          mt-4
-          flex
-          flex-wrap
-          border-t
-          border-gray-100
-          pt-3
-        "
-      >
-        {bundle ? (
-          <>
-            <button
-              type="button"
-              onClick={onToggle}
-              className="
-                flex
-                items-center
-                gap-2
-                border-r
-                border-gray-200
-                pr-5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.1em]
-              "
-            >
-              <Package className="h-3.5 w-3.5" />
-              {expanded
-                ? "Hide Bundle Items"
-                : "View Bundle Items"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                toast("Buy Again can be connected here.")
-              }
-              className="
-                flex
-                items-center
-                gap-2
-                pl-5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.1em]
-              "
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              Buy Again
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                toast("Reorder can be connected here.")
-              }
-              className="
-                flex
-                items-center
-                gap-2
-                border-r
-                border-gray-200
-                pr-5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.1em]
-              "
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Reorder
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                toast("Return / Exchange can be connected here.")
-              }
-              className="
-                flex
-                items-center
-                gap-2
-                border-r
-                border-gray-200
-                px-5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.1em]
-              "
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Return / Exchange
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                toast("Buy Again can be connected here.")
-              }
-              className="
-                flex
-                items-center
-                gap-2
-                pl-5
-                text-[9px]
-                font-black
-                uppercase
-                tracking-[0.1em]
-              "
-            >
-              <ShoppingBag className="h-3.5 w-3.5" />
-              Buy Again
-            </button>
-          </>
-        )}
-      </div>
-    </div>
+      <AnimatePresence initial={false}>
+        {bundle && expanded && <BundleItems products={item.bundleProducts} />}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
-function OrderItems({ items }) {
-  const [expandedBundle, setExpandedBundle] =
-    useState(null);
+function OrderItems({ items, onReturn }) {
+  const [expandedBundle, setExpandedBundle] = useState(null);
 
   return (
     <section>
-      <div className="mb-3 flex items-center gap-2 px-1">
-        <h2 className="text-sm font-black">
-          Order Items
-        </h2>
-
-        <span className="text-sm text-gray-400">
-          ({items.length})
+      <div className="mb-5 flex items-end justify-between">
+        <div>
+          <p className="ed-eyebrow mb-2 text-[var(--ed-orange)]">[ ORDER CONTENTS ]</p>
+          <h2 className="ed-display text-[clamp(32px,3.6vw,56px)]">
+            Your items
+          </h2>
+        </div>
+        <span className="ed-mono flex h-10 min-w-10 items-center justify-center rounded-full bg-[var(--ed-orange)] px-3 text-sm font-bold text-white">
+          {items.length}
         </span>
       </div>
 
-      <div
-        className="
-          overflow-hidden
-          rounded-xl
-          border
-          border-[#E4E4E4]
-          bg-white
-          p-2
-        "
-      >
-        <p className="px-3 py-2 text-[10px] font-black uppercase tracking-[0.15em]">
-          Order Items ({items.length})
-        </p>
-
-        <div className="space-y-2">
-          {items.map((item, index) => (
-            <OrderItem
-              key={
-                item?._id ||
-                item?.productId ||
-                index
-              }
-              item={item}
-              index={index}
-              expanded={
-                expandedBundle === index
-              }
-              onToggle={() =>
-                setExpandedBundle(
-                  (current) =>
-                    current === index
-                      ? null
-                      : index
-                )
-              }
-            />
-          ))}
-        </div>
+      <div className="space-y-4">
+        {items.map((item, index) => (
+          <OrderItem
+            key={item?._id || item?.productId || index}
+            item={item}
+            index={index}
+            onReturn={onReturn}
+            expanded={expandedBundle === index}
+            onToggle={() => setExpandedBundle((current) => (current === index ? null : index))}
+          />
+        ))}
       </div>
     </section>
   );
 }
 
-function OrderSummary({ order, itemCount }) {
+// Dark summary: prices, total and the order actions. Pinned next to the items on desktop.
+function OrderSummary({ order, itemCount, canCancel, canReturn, onCancel, onReturn }) {
+  const discount = Number(order?.discountAmount || 0);
+
   return (
-    <section
-      className="
-        rounded-xl
-        border
-        border-[#D8D8D8]
-        bg-white
-        p-5
-        sm:p-6
-      "
+    <motion.div
+      initial={{ opacity: 0, y: 40 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.8, ease: EASE }}
+      className="ed-cut-p-tr overflow-hidden bg-[var(--ed-brown)] p-7 text-[var(--ed-cream)] md:p-8 lg:sticky lg:top-[112px] lg:max-h-[calc(100svh-132px)] lg:overflow-y-auto lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
     >
-      <h2 className="text-sm font-black">
-        Order Summary
-      </h2>
+      <p className="ed-eyebrow text-[var(--ed-orange)]">[ ORDER SUMMARY ]</p>
 
-      <div className="mt-5 space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-xs text-gray-500">
-            Price ({itemCount} Items)
-          </span>
-
-          <span className="text-sm font-semibold">
-            {formatPrice(
-              order?.subtotal
-            )}
-          </span>
+      <div className="ed-mono mt-6 space-y-4 text-[13px]">
+        <div className="flex justify-between gap-4">
+          <span className="opacity-70">Price ({itemCount} {itemCount === 1 ? "item" : "items"})</span>
+          <span className="font-semibold">{formatPrice(order?.subtotal)}</span>
         </div>
 
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-xs text-gray-500">
-            Discount
-          </span>
-
-          <span className="text-sm font-semibold text-[#176B2A]">
-            -{formatPrice(
-              order?.discountAmount
-            )}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <span className="text-xs text-gray-500">
-            Shipping Charges
-          </span>
-
-          <span className="text-sm font-semibold text-[#176B2A]">
-            {Number(
-              order?.shippingFee || 0
-            ) > 0
-              ? formatPrice(
-                  order.shippingFee
-                )
-              : "FREE"}
-          </span>
-        </div>
-
-        {Number(order?.taxAmount || 0) >
-          0 && (
-          <div className="flex items-center justify-between gap-4">
-            <span className="text-xs text-gray-500">
-              Tax
-            </span>
-
-            <span className="text-sm font-semibold">
-              {formatPrice(
-                order.taxAmount
-              )}
-            </span>
+        {discount > 0 && (
+          <div className="flex justify-between gap-4">
+            <span className="opacity-70">Discount</span>
+            <span className="font-semibold">-{formatPrice(discount)}</span>
           </div>
         )}
 
-        <div className="border-t border-gray-100 pt-5">
-          <div className="flex items-end justify-between gap-5">
-            <div>
-              <p className="text-sm font-black">
-                Total Amount
-              </p>
-
-              <p className="mt-1 text-[9px] font-medium uppercase tracking-[0.12em] text-gray-400">
-                Paid via{" "}
-                {order?.paymentMethod ||
-                  "Online Payment"}
-              </p>
-            </div>
-
-            <div className="text-right">
-              <p className="text-xl font-black">
-                {formatPrice(
-                  order?.total
-                )}
-              </p>
-
-              <p className="mt-1 text-[9px] font-bold capitalize text-[#176B2A]">
-                {order?.paymentStatus ||
-                  "Paid"}
-              </p>
-            </div>
-          </div>
+        <div className="flex justify-between gap-4">
+          <span className="opacity-70">Shipping</span>
+          <span className="font-semibold">
+            {Number(order?.shippingFee || 0) > 0 ? formatPrice(order.shippingFee) : "Free"}
+          </span>
         </div>
+
+        {Number(order?.taxAmount || 0) > 0 && (
+          <div className="flex justify-between gap-4">
+            <span className="opacity-70">Tax</span>
+            <span className="font-semibold">{formatPrice(order.taxAmount)}</span>
+          </div>
+        )}
       </div>
-    </section>
+
+      <div className="mt-6 border-t border-[color-mix(in_srgb,var(--ed-cream)_20%,transparent)] pt-6">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="ed-eyebrow opacity-70">Total</p>
+            <p className="ed-mono mt-1 text-[11px] opacity-60">
+              {order?.paymentMethod === "cod" ? "Cash on delivery" : "Paid via online payment"}
+            </p>
+          </div>
+          <p className="ed-display text-[44px] text-[var(--ed-orange)]">
+            {formatPrice(order?.total ?? order?.grandTotal)}
+          </p>
+        </div>
+
+        <p className="ed-mono mt-4 inline-flex bg-[color-mix(in_srgb,var(--ed-cream)_12%,transparent)] px-3 py-1.5 text-[11px] font-bold uppercase">
+          Payment: {order?.paymentStatus || "Pending"}
+        </p>
+      </div>
+
+      {(canCancel || canReturn) && (
+        <div className="mt-7 hidden gap-3 lg:grid">
+          {canReturn && (
+            <button
+              type="button"
+              onClick={onReturn}
+              className="ed-btn h-14 gap-2"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Return / Exchange
+            </button>
+          )}
+          {canCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="ed-btn-line h-14 gap-2 !border-[var(--ed-cream)] !text-[var(--ed-cream)] hover:!bg-[var(--ed-cream)] hover:!text-[var(--ed-brown)]"
+            >
+              <XCircle className="h-4 w-4" />
+              Cancel order
+            </button>
+          )}
+        </div>
+      )}
+    </motion.div>
   );
 }
 
-function SupportCard() {
+function SupportCard({ onContact }) {
   return (
-    <section
-      className="
-        flex
-        flex-col
-        gap-5
-        rounded-xl
-        border
-        border-[#D8D8D8]
-        bg-white
-        p-5
-        sm:flex-row
-        sm:items-center
-        sm:p-6
-      "
+    <motion.section
+      initial={{ opacity: 0, y: 40 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ duration: 0.8, ease: EASE }}
+      className="ed-panel ed-cut-br flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:p-8"
     >
-      <div
-        className="
-          flex
-          h-11
-          w-11
-          shrink-0
-          items-center
-          justify-center
-          rounded-full
-          bg-[#F5F5F5]
-        "
-      >
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-brown)] text-[var(--ed-cream)]">
         <Headphones className="h-5 w-5" />
-      </div>
+      </span>
 
       <div className="flex-1">
-        <h2 className="text-sm font-black">
-          Need Help?
-        </h2>
-
-        <p className="mt-1 max-w-xl text-xs leading-5 text-gray-500">
-          If you have any issues with your
-          order, our support team is here to
-          help.
+        <h2 className="ed-display text-[26px]">Need help?</h2>
+        <p className="ed-mono ed-muted mt-1 max-w-xl text-[12px] leading-[1.7]">
+          If you have any issues with your order, our support team is here to help.
         </p>
       </div>
 
       <button
         type="button"
-        onClick={() =>
-          toast("Support contact can be connected here.")
-        }
-        className="
-          shrink-0
-          rounded-lg
-          bg-black
-          px-5
-          py-3
-          text-[9px]
-          font-black
-          uppercase
-          tracking-[0.15em]
-          text-white
-          transition
-          hover:bg-[#B6FF2E]
-          hover:text-black
-        "
+        onClick={onContact}
+        className="ed-btn-dark h-12 shrink-0 px-7"
       >
-        Contact Support
+        Contact support
       </button>
-    </section>
+    </motion.section>
   );
 }
 
 function BenefitsCard() {
   const benefits = [
-    {
-      icon: Truck,
-      title: "Free Delivery",
-      text: "On orders above ₹499",
-    },
-    {
-      icon: RefreshCw,
-      title: "Easy Returns",
-      text: "15 days return policy",
-    },
-    {
-      icon: ShieldCheck,
-      title: "Secure Payment",
-      text: "100% secure checkout",
-    },
-    {
-      icon: Headphones,
-      title: "Support",
-      text: "9 AM - 9 PM",
-    },
+    { icon: Truck, title: "Free shipping", text: "On all orders" },
+    { icon: RefreshCw, title: "Easy returns", text: "Raise a request from here" },
+    { icon: ShieldCheck, title: "Secure payment", text: "100% secure checkout" },
+    { icon: Headphones, title: "Support", text: "Mon–Fri, 10 am – 7 pm" },
   ];
 
   return (
-    <section
-      className="
-        grid
-        grid-cols-2
-        overflow-hidden
-        rounded-xl
-        border
-        border-[#D8D8D8]
-        bg-white
-        sm:grid-cols-4
-      "
-    >
-      {benefits.map(
-        (benefit, index) => {
-          const Icon = benefit.icon;
-
-          return (
-            <div
-              key={benefit.title}
-              className={`
-                flex
-                flex-col
-                items-center
-                px-4
-                py-6
-                text-center
-                ${
-                  index !==
-                    benefits.length - 1 &&
-                  "border-r border-gray-100"
-                }
-                ${
-                  index < 2
-                    ? "border-b sm:border-b-0"
-                    : ""
-                }
-              `}
-            >
-              <div
-                className="
-                  flex
-                  h-10
-                  w-10
-                  items-center
-                  justify-center
-                  rounded-full
-                  bg-[#F5F5F5]
-                "
-              >
-                <Icon className="h-4 w-4" />
-              </div>
-
-              <p className="mt-3 text-[10px] font-black">
-                {benefit.title}
-              </p>
-
-              <p className="mt-1 text-[9px] text-gray-400">
-                {benefit.text}
-              </p>
-            </div>
-          );
-        }
-      )}
+    <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {benefits.map(({ icon: Icon, title, text }, i) => (
+        <motion.div
+          key={title}
+          initial={{ opacity: 0, y: 28 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true }}
+          transition={{ duration: 0.7, ease: EASE, delay: i * 0.07 }}
+          className="ed-panel-line flex items-center gap-4 px-5 py-4"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--ed-sand)] text-[var(--ed-orange)]">
+            <Icon className="h-[18px] w-[18px]" strokeWidth={1.7} />
+          </span>
+          <div>
+            <p className="ed-display text-[17px]">{title}</p>
+            <p className="ed-mono ed-muted mt-0.5 text-[11px]">{text}</p>
+          </div>
+        </motion.div>
+      ))}
     </section>
   );
 }
 
-function CancelModal({
-  open,
-  loading,
-  onClose,
-  onConfirm,
-}) {
-  if (!open) return null;
-
+function CancelModal({ open, loading, onClose, onConfirm }) {
   return (
-    <div
-      className="
-        fixed
-        inset-0
-        z-[100]
-        flex
-        items-center
-        justify-center
-        bg-black/50
-        p-5
-        backdrop-blur-sm
-      "
-      onClick={onClose}
-    >
-      <div
-        className="
-          w-full
-          max-w-md
-          rounded-2xl
-          bg-white
-          p-6
-          shadow-2xl
-        "
-        onClick={(event) =>
-          event.stopPropagation()
-        }
-      >
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              flex
-              h-8
-              w-8
-              items-center
-              justify-center
-              rounded-full
-              bg-gray-100
-            "
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          className="fixed inset-0 z-[99999] flex items-end justify-center bg-[color-mix(in_srgb,var(--ed-brown)_60%,transparent)] backdrop-blur-sm sm:items-center sm:p-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Cancel order"
+            initial={{ y: 60, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 60, opacity: 0 }}
+            transition={{ duration: 0.4, ease: EASE }}
+            onClick={(event) => event.stopPropagation()}
+            className="relative w-full max-w-md bg-[var(--ed-cream)] p-6 text-[var(--ed-brown)] sm:p-8"
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center border ed-hair transition hover:bg-[var(--ed-brown)] hover:text-[var(--ed-cream)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
 
-        <div className="mt-2">
-          <h2 className="text-xl font-black">
-            Cancel Order?
-          </h2>
+            <h2 className="ed-display pr-12 text-[34px]">Cancel order?</h2>
 
-          <p className="mt-3 text-sm leading-6 text-gray-500">
-            Are you sure you want to cancel
-            this order? This action may not
-            be reversible once confirmed.
-          </p>
-        </div>
+            <p className="ed-mono ed-muted mt-3 text-[12px] leading-[1.7]">
+              Are you sure you want to cancel this order? This action may not be reversible once confirmed.
+            </p>
 
-        <div className="mt-7 grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="
-              rounded-xl
-              border
-              border-gray-200
-              px-4
-              py-3.5
-              text-[10px]
-              font-black
-              uppercase
-              tracking-[0.12em]
-            "
-          >
-            Keep Order
-          </button>
+            <div className="mt-7 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="ed-btn-line h-14 px-4"
+              >
+                Keep order
+              </button>
 
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className="
-              rounded-xl
-              bg-black
-              px-4
-              py-3.5
-              text-[10px]
-              font-black
-              uppercase
-              tracking-[0.12em]
-              text-white
-              disabled:opacity-50
-            "
-          >
-            {loading
-              ? "Cancelling..."
-              : "Cancel Order"}
-          </button>
-        </div>
-      </div>
-    </div>
+              <button
+                type="button"
+                onClick={onConfirm}
+                disabled={loading}
+                className="ed-btn h-14 px-4"
+              >
+                {loading ? "Cancelling..." : "Cancel order"}
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
 export default function OrderDetails() {
   const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
   const { orderNumber } = useParams();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -1347,7 +755,12 @@ export default function OrderDetails() {
         : {}),
     },
     {
-      skip: !decodedOrderNumber,
+      // Signed-in users: order number is enough (Bearer token).
+      // Guests: backend also needs the order email.
+      skip:
+        !decodedOrderNumber ||
+        authLoading ||
+        (!user && !orderEmail),
     }
   );
 
@@ -1381,11 +794,31 @@ export default function OrderDetails() {
     "confirmed",
   ].includes(order?.orderStatus);
 
-  const canReturn = [
-    "shipped",
-    "out for delivery",
-    "delivered",
-  ].includes(currentStatus);
+  // Backend only accepts returns for delivered orders.
+  const canReturn =
+    currentStatus === "delivered";
+
+  const goToReturn = () =>
+    navigate(
+      `/return?orderNumber=${encodeURIComponent(
+        order?.orderNumber || ""
+      )}`
+    );
+
+  const goToTrack = () => {
+    const params = new URLSearchParams({
+      orderNumber:
+        order?.orderNumber || "",
+    });
+
+    if (orderEmail) {
+      params.set("email", orderEmail);
+    }
+
+    navigate(
+      `/trackorder?${params.toString()}`
+    );
+  };
 
   const itemCount = useMemo(
     () =>
@@ -1440,27 +873,33 @@ export default function OrderDetails() {
     }
   };
 
-  if (isLoading || isFetching) {
+  // Guest without the order email: send them to the lookup form.
+  if (
+    !authLoading &&
+    !user &&
+    !orderEmail &&
+    decodedOrderNumber
+  ) {
     return (
-      <main className="min-h-screen bg-white">
+      <Navigate
+        replace
+        to={`/trackorder?orderNumber=${encodeURIComponent(
+          decodedOrderNumber
+        )}`}
+      />
+    );
+  }
+
+  if (authLoading || isLoading || isFetching) {
+    return (
+      <main className="min-h-screen text-[var(--ed-brown)]">
         <div className="flex min-h-[70vh] items-center justify-center">
           <div className="text-center">
-            <div
-              className="
-                mx-auto
-                flex
-                h-14
-                w-14
-                items-center
-                justify-center
-                rounded-full
-                bg-[#F5F5F5]
-              "
-            >
+            <div className="mx-auto flex h-16 w-16 items-center justify-center bg-[var(--ed-sand)] text-[var(--ed-orange)]">
               <Package className="h-6 w-6 animate-pulse" />
             </div>
 
-            <p className="mt-5 text-[9px] font-black uppercase tracking-[0.25em] text-gray-400">
+            <p className="ed-eyebrow ed-muted mt-5">
               Loading order...
             </p>
           </div>
@@ -1471,270 +910,142 @@ export default function OrderDetails() {
 
   if (error || !order) {
     return (
-      <main className="min-h-screen bg-white">
-        <div className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-6 text-center">
-          <Package className="h-12 w-12 text-gray-300" />
-
-          <h1 className="mt-6 text-2xl font-black">
-            Order not found
-          </h1>
-
-          <p className="mt-2 text-sm text-gray-500">
+      <main className="min-h-screen text-[var(--ed-brown)]">
+        <section className="mx-auto flex min-h-[60vh] max-w-[1500px] flex-col justify-center px-5 py-16 md:px-10">
+          <p className="ed-eyebrow mb-5 text-[var(--ed-orange)]">[ ORDER DETAILS ]</p>
+          <SplitHeading
+            lines={["Order", "not found"]}
+            className="ed-display text-[clamp(48px,9vw,140px)] text-[var(--ed-brown)]"
+          />
+          <motion.p {...rise(3)} className="ed-mono ed-muted mt-6 max-w-md text-[13px] leading-[1.7]">
             We couldn't load this order.
-          </p>
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="
-              mt-6
-              rounded-xl
-              bg-black
-              px-7
-              py-3.5
-              text-[9px]
-              font-black
-              uppercase
-              tracking-[0.2em]
-              text-white
-            "
-          >
-            Try Again
-          </button>
-        </div>
+          </motion.p>
+          <motion.div {...rise(4)} className="mt-8">
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="ed-btn h-14"
+            >
+              Try again
+            </button>
+          </motion.div>
+        </section>
       </main>
     );
   }
 
+  const hasActions = canCancel || canReturn;
+
   return (
     <>
-      <main className="min-h-screen bg-white">
-        <div className="mx-auto max-w-[1150px] px-5 py-6 sm:px-8 lg:px-10 lg:py-10">
+      <main className="min-h-screen text-[var(--ed-brown)]">
+        <div className={`mx-auto max-w-[1500px] px-5 pt-6 md:px-10 md:pt-10 ${hasActions ? "pb-28 lg:pb-20" : "pb-20"}`}>
           {/* HEADER */}
-          <header className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() =>
-                navigate(-1)
-              }
-              className="
-                flex
-                h-10
-                w-10
-                items-center
-                justify-center
-                rounded-full
-                border
-                border-gray-200
-                transition
-                hover:border-black
-              "
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
+          <header className="flex flex-col gap-6 border-b ed-hair pb-8 sm:flex-row sm:items-end sm:justify-between md:pb-10">
+            <div className="min-w-0">
+              <div className="mb-5 flex items-center gap-3">
+                <button
+                  type="button"
+                  aria-label="Go back"
+                  onClick={() => navigate(-1)}
+                  className="flex h-10 w-10 items-center justify-center border border-[var(--ed-brown)] transition hover:bg-[var(--ed-brown)] hover:text-[var(--ed-cream)]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <p className="ed-eyebrow text-[var(--ed-orange)]">[ ORDER DETAILS ]</p>
+              </div>
 
-            <h1 className="text-sm font-black uppercase tracking-[0.12em]">
-              Order Details
-            </h1>
+              <SplitHeading
+                as="h1"
+                lines={[`#${order.orderNumber}`]}
+                className="ed-display break-all text-[clamp(36px,6.5vw,104px)] text-[var(--ed-brown)]"
+              />
 
-            <button
-              type="button"
-              onClick={() =>
-                toast("Contact support can be connected here.")
-              }
-              className="
-                flex
-                h-10
-                w-10
-                items-center
-                justify-center
-                rounded-full
-                border
-                border-gray-200
-              "
-            >
-              <Headphones className="h-4 w-4" />
-            </button>
-          </header>
-
-          {/* ORDER META */}
-          <div
-            className="
-              flex
-              flex-col
-              gap-5
-              py-7
-              sm:flex-row
-              sm:items-start
-              sm:justify-between
-            "
-          >
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[9px] font-medium uppercase tracking-[0.18em] text-gray-400">
-                  ORDER ID
-                </span>
-
-                <span className="text-sm font-black">
-                  #{order.orderNumber}
-                </span>
-
+              <motion.div {...rise(3)} className="mt-5 flex flex-wrap items-center gap-3">
+                <span className="ed-mono ed-muted text-[12px]">Placed on {formatDate(order.createdAt, true)}</span>
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="
-                    text-gray-400
-                    transition
-                    hover:text-black
-                  "
+                  className="ed-btn-line h-9 gap-2 px-4 text-[11px]"
                 >
                   <Copy className="h-3.5 w-3.5" />
+                  Copy order ID
                 </button>
-              </div>
-
-              <p className="mt-2 text-[10px] text-gray-500">
-                Placed on{" "}
-                {formatDate(
-                  order.createdAt,
-                  true
-                )}
-              </p>
+              </motion.div>
             </div>
 
             <button
               type="button"
-              onClick={() =>
-                toast("Invoice download can be connected here.")
-              }
-              className="
-                flex
-                items-center
-                gap-2
-                self-start
-                text-[10px]
-                font-black
-                uppercase
-                tracking-[0.12em]
-                text-[#176B2A]
-              "
+              onClick={() => navigate("/contact")}
+              className="group ed-mono flex shrink-0 items-center gap-2 self-start text-[13px] font-bold uppercase tracking-[0.02em] transition-colors hover:text-[var(--ed-orange)] sm:self-auto"
             >
-              View Invoice
-
-              <FileText className="h-4 w-4" />
+              <Headphones className="h-4 w-4" />
+              <span className="border-b-2 border-[var(--ed-orange)] pb-1">Support</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </button>
-          </div>
+          </header>
 
-          <div className="space-y-6">
-            {/* STATUS */}
-            <StatusCard
-              order={order}
-              currentStatus={currentStatus}
-            />
+          <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-14">
+            {/* LEFT */}
+            <div className="min-w-0 space-y-8">
+              <StatusCard order={order} currentStatus={currentStatus} onTrack={goToTrack} />
 
-            {/* ADDRESS */}
-            <AddressCard
-              address={
-                order.shippingAddress
-              }
-            />
+              <OrderItems items={items} onReturn={goToReturn} />
 
-            {/* ITEMS */}
-            <OrderItems
-              items={items}
-            />
+              <AddressCard address={order.shippingAddress} />
 
-            {/* SUMMARY */}
-            <OrderSummary
-              order={order}
-              itemCount={itemCount}
-            />
+              <SupportCard onContact={() => navigate("/contact")} />
 
-            {/* SUPPORT */}
-            <SupportCard />
+              <BenefitsCard />
+            </div>
 
-            {/* BENEFITS */}
-            <BenefitsCard />
-
-            {/* ACTIONS */}
-            {(canCancel || canReturn) && (
-              <div className="flex flex-col gap-3 sm:flex-row">
-                {canCancel && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCancelModalOpen(
-                        true
-                      )
-                    }
-                    className="
-                      flex
-                      flex-1
-                      items-center
-                      justify-center
-                      gap-2
-                      rounded-xl
-                      bg-black
-                      px-5
-                      py-4
-                      text-[10px]
-                      font-black
-                      uppercase
-                      tracking-[0.15em]
-                      text-white
-                      transition
-                      hover:bg-[#B6FF2E]
-                      hover:text-black
-                    "
-                  >
-                    <XCircle className="h-4 w-4" />
-                    Cancel Order
-                  </button>
-                )}
-
-                {canReturn && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      toast(
-                        "You can reject delivery or request return."
-                      )
-                    }
-                    className="
-                      flex
-                      flex-1
-                      items-center
-                      justify-center
-                      gap-2
-                      rounded-xl
-                      border
-                      border-black
-                      px-5
-                      py-4
-                      text-[10px]
-                      font-black
-                      uppercase
-                      tracking-[0.15em]
-                      transition
-                      hover:bg-black
-                      hover:text-white
-                    "
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    Return / Exchange
-                  </button>
-                )}
-              </div>
-            )}
+            {/* RIGHT: summary stays in view while you read the items */}
+            <aside className="lg:self-stretch">
+              <OrderSummary
+                order={order}
+                itemCount={itemCount}
+                canCancel={canCancel}
+                canReturn={canReturn}
+                onCancel={() => setCancelModalOpen(true)}
+                onReturn={goToReturn}
+              />
+            </aside>
           </div>
         </div>
       </main>
 
+      {/* PHONE: order actions */}
+      {hasActions && (
+        <div className="fixed inset-x-0 bottom-0 z-[9000] border-t ed-hair bg-[color-mix(in_srgb,var(--ed-cream)_95%,transparent)] px-4 py-3 backdrop-blur-md lg:hidden">
+          <div className="mx-auto flex max-w-[600px] gap-3">
+            {canCancel && (
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(true)}
+                className="ed-btn h-12 flex-1 gap-2 px-4"
+              >
+                <XCircle className="h-4 w-4" />
+                Cancel order
+              </button>
+            )}
+            {canReturn && (
+              <button
+                type="button"
+                onClick={goToReturn}
+                className="ed-btn-line h-12 flex-1 gap-2 px-4"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Return / Exchange
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <CancelModal
         open={cancelModalOpen}
         loading={isCancelling}
-        onClose={() =>
-          setCancelModalOpen(false)
-        }
+        onClose={() => setCancelModalOpen(false)}
         onConfirm={handleCancel}
       />
     </>

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
 import { getNextProductSeq } from "./Counter.js";
+import { catalogCacheInvalidation } from "../utils/cache.js";
 
 
 
@@ -206,5 +207,12 @@ productSchema.pre("validate", async function (next) {
 
   next();
 });
+
+// Home / listing query: published + active, newest first (optionally one category). Without a compound index MongoDB
+// can use only ONE of the single-field indexes and sorts the rest in memory.
+productSchema.index({ published: 1, active: 1, createdAt: -1 });
+productSchema.index({ published: 1, active: 1, category: 1, createdAt: -1 });
+// any write to products clears the cached catalog responses (see utils/cache.js)
+productSchema.plugin(catalogCacheInvalidation);
 
 export const Product = mongoose.model("Product", productSchema);

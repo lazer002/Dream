@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
+import { catalogCacheInvalidation } from "../utils/cache.js";
 
 const { Schema } = mongoose;
 
@@ -189,6 +190,9 @@ bundleSchema.index({
   category: "text",
   tags: "text",
 });
+
+bundleSchema.index({ published: 1, active: 1, createdAt: -1 });
+bundleSchema.plugin(catalogCacheInvalidation);
 
 export const Bundle = mongoose.model(
   "Bundle",

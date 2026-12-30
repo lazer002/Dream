@@ -1,17 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   useSearchParams,
   Link,
 } from "react-router-dom";
-
-import {
-  Search,
-  SlidersHorizontal,
-} from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 
 import api from "@/utils/config";
 import FilterDrawer from "@/components/filterDrawer";
+import QuickViewModal from "@/components/QuickViewModal";
+import ProductCard from "@/components/plp/ProductCard";
+import { SplitHeading } from "@/components/home/Reveal";
 
 export default function SearchResultsPage() {
 
@@ -25,6 +24,7 @@ export default function SearchResultsPage() {
     useState([]);
 const [isFilterOpen, setIsFilterOpen] =
   useState(false);
+  const [quickProduct, setQuickProduct] = useState(null);
   const [loading, setLoading] =
     useState(true);
 const [selectedFilters, setSelectedFilters] =
@@ -62,10 +62,13 @@ useEffect(() => {
         "/categories"
       );
 
+      // GET /categories returns { categories: [...] }
       setCategories(
-        Array.isArray(res.data)
-          ? res.data
-          : []
+        Array.isArray(res.data?.categories)
+          ? res.data.categories
+          : Array.isArray(res.data)
+            ? res.data
+            : []
       );
 
     } catch (error) {
@@ -132,9 +135,14 @@ const handleFilterChange = (
 
 };
 
+// Ignore responses of older requests (typing / re-filtering quickly).
+const requestIdRef = useRef(0);
+
 const fetchProducts = async (
   activeFilters = selectedFilters
 ) => {
+
+  const requestId = ++requestIdRef.current;
 
   try {
 
@@ -258,17 +266,27 @@ const fetchProducts = async (
       `/products?${params.toString()}`
     );
 
+    if (requestId !== requestIdRef.current) return;
+
     setProducts(
-      res.data.items || []
+      Array.isArray(res.data?.items)
+        ? res.data.items
+        : []
     );
 
   } catch (error) {
 
+    if (requestId !== requestIdRef.current) return;
+
     console.error(error);
+
+    setProducts([]);
 
   } finally {
 
-    setLoading(false);
+    if (requestId === requestIdRef.current) {
+      setLoading(false);
+    }
 
   }
 
@@ -279,502 +297,170 @@ useEffect(() => {
 
     fetchProducts();
 
+  } else {
+
+    // Nothing to search: don't leave the spinner running forever.
+    requestIdRef.current += 1;
+    setProducts([]);
+    setLoading(false);
+
   }
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [query]);
 
+  // How many filters are applied (shown on the Filters button).
+  const activeFilterCount = [
+    selectedFilters.categories.length > 0,
+    !!selectedFilters.priceRange,
+    selectedFilters.color.length > 0,
+    selectedFilters.size.length > 0,
+    selectedFilters.fabric.length > 0,
+    selectedFilters.fit.length > 0,
+    selectedFilters.inStock,
+    selectedFilters.isNew,
+    selectedFilters.onSale,
+  ].filter(Boolean).length;
+
+  const gridClass =
+    "grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 xl:grid-cols-4 2xl:grid-cols-5";
+
   return (
-
-    <section className="min-h-screen bg-[#fafafa]">
-
-      {/* HERO */}
-      <div
-        className="
-          relative
-
-          overflow-hidden
-
-          border-b border-gray-200
-
-          bg-white
-        "
-      >
-
-        {/* BACKGROUND GLOW */}
-        <div
-          className="
-            absolute
-            inset-0
-
-            bg-[radial-gradient(circle_at_top,rgba(0,0,0,0.04),transparent_60%)]
-          "
-        />
+    <section className="min-h-screen text-[var(--ed-brown)]">
+      {/* HEADING */}
+      <div className="mx-auto max-w-[1500px] px-5 pb-8 pt-8 md:px-10 md:pt-12">
+        <p className="ed-eyebrow mb-4 text-[var(--ed-orange)]">[ SEARCH RESULTS ]</p>
 
         <div
-          className="
-            relative
-
-            max-w-7xl
-            mx-auto
-
-            px-6
-            pt-24
-            pb-20
-
-            text-center
-          "
+          key={`${query}-${loading ? "l" : products.length}`}
+          className="ed-display break-words text-[clamp(40px,7.5vw,116px)] leading-[0.92]"
         >
-
-          {/* LABEL */}
-          <p
-            className="
-              text-[11px]
-              uppercase
-              tracking-[0.35em]
-
-              text-gray-400
-
-              mb-5
-            "
-          >
-            Search Results
-          </p>
-
-          {/* TITLE */}
-          <h1
-            className="
-              text-5xl
-              md:text-7xl
-
-              font-black
-
-              tracking-[-0.05em]
-
-              leading-none
-            "
-          >
-            {products.length}
-            <span className="mx-3">
-              RESULTS
-            </span>
-
-            <br />
-
-            <span className="italic">
-              "{query}"
-            </span>
-          </h1>
-
-   
-
+          <SplitHeading
+            as="h1"
+            lines={[
+              query
+                ? loading
+                  ? "Searching"
+                  : `${products.length} ${products.length === 1 ? "result" : "results"}`
+                : "Search",
+            ]}
+          />
+          {query && (
+            /* the searched phrase gets the accent colour */
+            <SplitHeading as="p" lines={[`“${query}”`]} delay={0.15} className="text-[var(--ed-orange)]" />
+          )}
         </div>
+      </div>
 
+      {/* CONTROLS */}
+      <div className="mx-auto max-w-[1500px] px-5 md:px-10">
+        <div className="ed-hair flex flex-wrap items-center gap-4 border-y py-4">
+          <button
+            type="button"
+            onClick={() => setIsFilterOpen(true)}
+            className="ed-btn-dark h-12 gap-2.5 px-6"
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filters
+            {activeFilterCount > 0 && (
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--ed-orange)] px-1.5 text-[10px] font-bold text-white">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {!loading && (
+            <p className="ed-mono text-[12px] font-bold uppercase tracking-[0.06em]">
+              Showing {products.length} {products.length === 1 ? "product" : "products"}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* CONTENT */}
-      <div
-        className="
-          max-w-7xl
-          mx-auto
-
-          px-6
-          py-14
-        "
-      >
-
-        {/* TOP BAR */}
-        <div
-          className="
-            flex flex-col
-            md:flex-row
-
-            md:items-center
-            md:justify-between
-
-            gap-6
-
-            mb-14
-          "
-        >
-
-          {/* LEFT */}
-          <div
-            className="
-              flex items-center gap-4
-            "
-          >
-
-     <button
-  onClick={() =>
-    setIsFilterOpen(true)
-  }
-
-  className="
-    flex items-center gap-3
-
-    border border-gray-200
-
-    bg-white
-
-    h-12
-
-    px-5
-
-    rounded-full
-
-    text-sm
-    font-semibold
-
-    hover:border-black
-
-    transition
-  "
->
-
-  <SlidersHorizontal className="w-4 h-4" />
-
-  FILTERS
-
-</button>
-
-            <p
-              className="
-                text-sm
-                text-gray-500
-              "
-            >
-           Showing {products.length} products
-            </p>
-
-          </div>
-
-          {/* RIGHT */}
-          <div
-            className="
-              flex items-center gap-3
-            "
-          >
-
-            <button
-              className="
-                w-11 h-11
-
-                rounded-full
-
-                border border-black
-
-                bg-black
-              "
-            />
-
-            <button
-              className="
-                w-11 h-11
-
-                rounded-full
-
-                border border-gray-300
-              "
-            />
-
-            <button
-              className="
-                w-11 h-11
-
-                rounded-full
-
-                border border-gray-300
-              "
-            />
-
-          </div>
-
-        </div>
-
-        {/* LOADING */}
+      <div className="mx-auto max-w-[1500px] px-5 pb-24 pt-10 md:px-10">
         {loading && (
-
-          <div
-            className="
-              py-40
-
-              flex flex-col
-              items-center
-              justify-center
-            "
-          >
-
-            <div
-              className="
-                w-14 h-14
-
-                border-[3px]
-                border-black/10
-                border-t-black
-
-                rounded-full
-
-                animate-spin
-
-                mb-5
-              "
-            />
-
-            <p className="text-gray-500">
-              Loading products...
-            </p>
-
-          </div>
-        )}
-
-        {/* EMPTY */}
-        {!loading && products.length === 0 && (
-
-          <div
-            className="
-              py-40
-
-              text-center
-            "
-          >
-
-            <h2
-              className="
-                text-4xl
-                font-black
-
-                mb-4
-              "
-            >
-              No Products Found
-            </h2>
-
-            <p className="text-gray-500">
-              Try searching with another keyword.
-            </p>
-
-          </div>
-        )}
-
-        {/* PRODUCTS */}
-        {!loading && products.length > 0 && (
-
-          <div
-            className="
-              grid
-
-              grid-cols-2
-              md:grid-cols-3
-              xl:grid-cols-4
-
-              gap-x-6
-              gap-y-14
-            "
-          >
-
-            {products.map((p) => (
-
-              <Link
-                key={p._id}
-
-                to={`/product/${p._id}`}
-
-                className="group"
-              >
-
-                {/* IMAGE */}
-                <div
-                  className="
-                    relative
-
-                    aspect-[3/4]
-
-                    overflow-hidden
-
-                    rounded-[28px]
-
-                    bg-[#f3f3f3]
-                  "
-                >
-
-                  {/* DISCOUNT */}
-                  {p.onSale && (
-                    <div
-                      className="
-                        absolute
-                        top-4
-                        right-4
-
-                        z-20
-
-                        bg-red-500
-                        text-white
-
-                        text-[11px]
-                        font-black
-
-                        px-3 py-2
-
-                        rounded-full
-                      "
-                    >
-                      SALE
-                    </div>
-                  )}
-
-                  {/* STOCK */}
-                  {Object.values(
-                    p.inventory || {}
-                  ).every(qty => qty === 0) && (
-
-                    <div
-                      className="
-                        absolute
-                        inset-0
-
-                        z-20
-
-                        flex items-center
-                        justify-center
-
-                        bg-white/40
-                        backdrop-blur-[2px]
-                      "
-                    >
-
-                      <div
-                        className="
-                          w-24 h-24
-
-                          rounded-full
-
-                          bg-white
-
-                          flex items-center justify-center
-
-                          text-sm
-                          font-medium
-
-                          shadow-xl
-                        "
-                      >
-                        Sold Out
-                      </div>
-
-                    </div>
-                  )}
-
-                  <img
-                    src={
-                      p.images?.[0]
-                    }
-
-                    alt={p.title}
-
-                    className="
-                      w-full
-                      h-full
-
-                      object-cover
-
-                      transition duration-700
-
-                      group-hover:scale-[1.04]
-                    "
-                  />
-
-                </div>
-
-                {/* INFO */}
-                <div className="pt-5">
-
-                  <h3
-                    className="
-                      text-base
-                      md:text-lg
-
-                      font-semibold
-
-                      tracking-tight
-
-                      mb-2
-                    "
-                  >
-                    {p.title}
-                  </h3>
-
-                  {/* PRICE */}
-                  <div
-                    className="
-                      flex items-center gap-2
-
-                      flex-wrap
-                    "
-                  >
-
-                    {p.onSale && (
-                      <span
-                        className="
-                          text-sm
-                          text-gray-400
-                          line-through
-                        "
-                      >
-                        ₹
-                        {Math.round(
-                          Number(p.price) / 0.7
-                        ).toLocaleString()}
-                      </span>
-                    )}
-
-                    <span
-                      className="
-                        text-lg
-                        font-black
-
-                        text-red-600
-                      "
-                    >
-                      ₹
-                      {Number(
-                        p.price
-                      ).toLocaleString()}
-                    </span>
-
-                  </div>
-
-                </div>
-
-              </Link>
-
+          <div className={gridClass} aria-busy="true" aria-label="Loading products">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div key={i} className="animate-pulse">
+                <div className="ed-cut-tr aspect-[3/4] bg-[var(--ed-tan)]" />
+                <div className="mt-4 h-5 w-3/4 bg-[var(--ed-sand)]" />
+                <div className="mt-2 h-4 w-1/3 bg-[var(--ed-sand)]" />
+              </div>
             ))}
-
           </div>
         )}
 
+        {!loading && products.length === 0 && (
+          <div className="py-8 md:py-14">
+            <p className="ed-eyebrow mb-4 text-[var(--ed-orange)]">{query ? "[ NO MATCH ]" : "[ SEARCH ]"}</p>
+            <SplitHeading
+              lines={query ? ["No products", "found"] : ["Search", "for something"]}
+              className="ed-display text-[clamp(40px,7vw,110px)] leading-[0.92]"
+            />
+            <p className="ed-mono ed-muted mt-6 max-w-md text-[13px] leading-[1.7]">
+              {query
+                ? "Try searching with another keyword, or remove a filter."
+                : "Use the search in the header to find what you're looking for."}
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Link to="/products" className="ed-btn">
+                Browse all products
+              </Link>
+              {activeFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const empty = {
+                      categories: [],
+                      color: [],
+                      size: [],
+                      fabric: [],
+                      fit: [],
+                      priceRange: "",
+                      inStock: false,
+                      isNew: false,
+                      onSale: false,
+                    };
+                    setSelectedFilters(empty);
+                    fetchProducts(empty);
+                  }}
+                  className="ed-btn-line"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!loading && products.length > 0 && (
+          <div className={gridClass}>
+            {products.map((p, i) => (
+              <ProductCard key={p.publicId || p._id} product={p} index={i} onQuickAdd={setQuickProduct} />
+            ))}
+          </div>
+        )}
       </div>
-<FilterDrawer
-  isOpen={isFilterOpen}
 
-  onClose={() =>
-    setIsFilterOpen(false)
-  }
+      <FilterDrawer
+        isOpen={isFilterOpen}
+        onClose={() => setIsFilterOpen(false)}
+        selectedFilters={selectedFilters}
+        onChange={handleFilterChange}
+        onApply={(filters) => {
+          // The drawer passes the filters the user just picked; the old code
+          // re-fetched with the previous (stale) filters.
+          setSelectedFilters(filters);
 
-  selectedFilters={selectedFilters}
+          fetchProducts(filters);
 
-  onChange={handleFilterChange}
+          setIsFilterOpen(false);
+        }}
+        categories={categories}
+      />
 
-  onApply={() => {
-
-  fetchProducts();
-
-    setIsFilterOpen(false);
-
-  }}
-
-  categories={categories}
-/>
+      {quickProduct && <QuickViewModal product={quickProduct} onClose={() => setQuickProduct(null)} />}
     </section>
   );
-
 }

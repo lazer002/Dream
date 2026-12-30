@@ -12,8 +12,19 @@ import { WishlistProvider } from "./state/WishlistContext.jsx";
 import { AuthProvider } from "./state/AuthContext.jsx";
 import SmoothScroll from "./components/SmoothScroll.jsx";
 import ScrollManager from "./components/ScrollManager.jsx";
+import Logo from "./components/Logo.jsx";
+import SiteSplash from "./components/SiteSplash.jsx";
+import RouteTransition from "./components/RouteTransition.jsx";
 
-const hasAccess = localStorage.getItem("garrib_access");
+// "Coming soon" gate: the whole site (storefront, /login, /admin) is hidden
+// unless this browser has localStorage "endpoint_access" set. localStorage can
+// throw (blocked storage / some private modes), which must not crash the app.s
+let hasAccess = false;
+try {
+  hasAccess = Boolean(window.localStorage.getItem("endpoint_access"));
+} catch {
+  hasAccess = false;
+}
 
 const ComingSoon = () => (
   <div
@@ -30,15 +41,8 @@ const ComingSoon = () => (
     }}
   >
     <div>
-      <h1
-        style={{
-          fontSize: "48px",
-          fontWeight: "800",
-          margin: 0,
-          letterSpacing: "-2px",
-        }}
-      >
-        GARRIB
+      <h1 style={{ margin: 0 }}>
+        <Logo style={{ height: 44, width: "auto" }} />
       </h1>
 
       <p
@@ -65,6 +69,8 @@ createRoot(document.getElementById("root")).render(
                 <ScrollManager />
                 <App />
               </SmoothScroll>
+              <SiteSplash />
+              <RouteTransition />
             </WishlistProvider>
           </BrowserRouter>
         </AuthProvider>

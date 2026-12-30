@@ -1,52 +1,61 @@
 // BundlePDP.jsx
+//
+// One bundle: scrolling photo gallery, a sticky buy panel with a size picker per product, the included
+// pieces, offers and an animated accordion. New look; the size rules, stock checks, wishlist and
+// add-bundle logic are unchanged.
 
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { AnimatePresence, motion, useInView } from "framer-motion";
+import { toast } from "react-hot-toast";
+import { Check, Gift, Heart, ShoppingBag } from "lucide-react";
+
 import { useGetBundleQuery } from "@/store/api";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
-
-import {
-  ShoppingCart,
-  Heart,
-  CreditCard,
-  Gift,
-} from "lucide-react";
-
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from "@/components/ui/accordion";
-
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { useCart } from "@/state/CartContext";
 import { useWishlist } from "@/state/WishlistContext";
 import RelatedProducts from "@/components/RelatedProducts";
+import BrandLoader from "@/components/BrandLoader";
 import RecentlyViewed from "@/components/RecentlyViewed";
+import Gallery from "@/components/pdp/Gallery";
+import PdpAccordion from "@/components/pdp/PdpAccordion";
+import BundleBuyBar from "@/components/collections/BundleBuyBar";
+import BundleSteps from "@/components/collections/BundleSteps";
+import { SplitHeading } from "@/components/home/Reveal";
+import { useLenisSync } from "@/components/home/gsap";
+
+const EASE = [0.16, 1, 0.3, 1];
+
+const rise = (i) => ({
+  initial: { opacity: 0, y: 28 },
+  animate: { opacity: 1, y: 0 },
+  transition: { duration: 0.85, ease: EASE, delay: 0.2 + i * 0.07 },
+});
+
+const inr = (v) => `₹ ${Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+
+const OFFERS = ["EXTRA 10% OFF ON PURCHASE OF ₹ 2999", "EXTRA 10% OFF ON PURCHASE OF ₹ 3299"];
 
 export default function BundlePDP() {
   const { addBundleToCart } = useCart();
 
-const { publicId } = useParams();
+  const { publicId } = useParams();
 
-const {
-  data: bundle,
-  isLoading: loading,
-  isError,
-} = useGetBundleQuery(publicId, {
-  skip: !publicId,
-   refetchOnMountOrArgChange: 60,
-});
-  const [activeImage, setActiveImage] = useState(0);
+  // Keeps GSAP ScrollTrigger (photo parallax) in step with the Lenis smooth scroll.
+  useLenisSync();
+
+  const {
+    data: bundle,
+    isLoading: loading,
+    isError,
+  } = useGetBundleQuery(publicId, {
+    skip: !publicId,
+    refetchOnMountOrArgChange: 60,
+  });
+
+  const [activePhoto, setActivePhoto] = useState(0);
+  const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+
   // Saved in the real wishlist (the backend accepts bundle publicIds too).
   const { isInWishlist, addToWishlist, removeFromWishlist } = useWishlist();
   const wishlisted = Boolean(bundle?.publicId) && isInWishlist(bundle.publicId);
@@ -60,13 +69,15 @@ const {
       addToWishlist(bundle.publicId);
     }
   };
+
   const [selectedSizes, setSelectedSizes] = useState({});
 
-  const [showMagnifier, setShowMagnifier] = useState(false);
-  const [zoomPosition, setZoomPosition] = useState({
-    x: 50,
-    y: 50,
-  });
+  // The piece that is being pointed at after pressing the buy button too early.
+  const [flashId, setFlashId] = useState(null);
+
+  // The main Add button: when it scrolls out of view the sticky bar takes over (phones / tablets).
+  const ctaRef = useRef(null);
+  const ctaVisible = useInView(ctaRef, { margin: "0px 0px -80px 0px" });
 
   const handleSizeChange = (productId, size) => {
     setSelectedSizes((prev) => ({
@@ -101,827 +112,457 @@ const {
     });
   };
 
-const isSizeAvailable = (product, size) => {
-  const sizeActive = product?.sizes?.some(
-    (item) =>
-      getSizeName(item) === size &&
-      item.active !== false
-  );
+  const isSizeAvailable = (product, size) => {
+    const sizeActive = product?.sizes?.some((item) => getSizeName(item) === size && item.active !== false);
 
-  const stock = Number(product?.inventory?.[size] ?? 0);
+    const stock = Number(product?.inventory?.[size] ?? 0);
 
-  return sizeActive === true && stock > 0;
-};
+    return sizeActive === true && stock > 0;
+  };
 
-const isProductOutOfStock = (product) => {
-  return !(product?.sizes || []).some((size) =>
-    isSizeAvailable(product, getSizeName(size))
-  );
-};
+  const isProductOutOfStock = (product) => {
+    return !(product?.sizes || []).some((size) => isSizeAvailable(product, getSizeName(size)));
+  };
 
-const isBundleOutOfStock =
-  !bundle?.products?.some(
-    (product) => !isProductOutOfStock(product)
-  );
+  const isBundleOutOfStock = !bundle?.products?.some((product) => !isProductOutOfStock(product));
 
   // A bundle is sold as a whole: every product needs a size in stock.
-  const unavailableProduct =
-    bundle?.products?.find((product) =>
-      isProductOutOfStock(product)
-    ) || null;
+  const unavailableProduct = bundle?.products?.find((product) => isProductOutOfStock(product)) || null;
 
-  const cannotAdd =
-    isBundleOutOfStock || Boolean(unavailableProduct);
+  const cannotAdd = isBundleOutOfStock || Boolean(unavailableProduct);
 
-  const allSizesSelected =
-    bundle?.products?.every(
-      (product) => selectedSizes[product._id]
-    );
+  const allSizesSelected = bundle?.products?.every((product) => selectedSizes[product._id]);
 
-  const handleAddToCart = () => {
+  const selectedCount = Object.keys(selectedSizes).filter((id) => selectedSizes[id]).length;
+
+  // Buy pressed before every size is chosen: scroll to the next piece that needs one and highlight it.
+  const flashMissing = () => {
+    const missing = bundle.products.find((product) => !selectedSizes[product._id] && !isProductOutOfStock(product));
+    if (!missing) return;
+
+    setFlashId(missing._id);
+    document.getElementById(`bundle-row-${missing._id}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => setFlashId(null), 1400);
+  };
+
+  const handleAddToCart = async () => {
     if (cannotAdd) {
       if (unavailableProduct) {
-        alert(`${unavailableProduct.title} is out of stock, so this bundle can't be added right now.`);
+        toast.error(`${unavailableProduct.title} is out of stock, so this bundle can't be added right now.`);
       }
       return;
     }
 
-    const missingSize = bundle.products.find(
-      (product) => !selectedSizes[product._id]
-    );
+    const missingSize = bundle.products.find((product) => !selectedSizes[product._id]);
 
     if (missingSize) {
-      alert(`Please select size for ${missingSize.title}`);
+      toast.error(`Please select size for ${missingSize.title}`);
       return;
     }
 
-    addBundleToCart(bundle, selectedSizes);
+    if (adding) return;
+
+    setAdding(true);
+    try {
+      const ok = await addBundleToCart(bundle, selectedSizes);
+      if (ok !== false) {
+        setAdded(true);
+        setTimeout(() => setAdded(false), 1800);
+      }
+    } finally {
+      setAdding(false);
+    }
   };
 
-  const images = bundle
+  const galleryImages = bundle
     ? [
         ...new Set([
           ...(bundle.mainImages || []),
-          ...bundle.products.flatMap((product) =>
-            (product.images || []).slice(0, 2)
-          ),
+          ...bundle.products.flatMap((product) => (product.images || []).slice(0, 2)),
         ]),
-      ]
+      ].filter(Boolean)
     : [];
 
+  const images = galleryImages.length ? galleryImages : ["/images/placeholder.png"];
+
   if (loading) {
-    return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="text-sm text-gray-500">
-          Loading bundle...
-        </div>
-      </div>
-    );
+    return <BrandLoader label="Loading bundle" className="min-h-[60vh]" />;
   }
 
   if (!bundle) {
     return (
-      <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="text-sm text-gray-500">
-          Bundle not found.
-        </div>
-      </div>
+      <section className="mx-auto flex min-h-[60vh] max-w-[1500px] flex-col justify-center px-5 py-16 text-[var(--ed-brown)] md:px-10">
+        <p className="ed-eyebrow mb-5">[ Collections ]</p>
+        <SplitHeading
+          lines={["Bundle", "not found"]}
+          className="ed-display text-[clamp(44px,9vw,140px)]"
+        />
+        <motion.div {...rise(3)} className="mt-8">
+          <Link
+            to="/collections"
+            className="ed-btn !h-14 !px-9"
+          >
+            All collections
+          </Link>
+        </motion.div>
+      </section>
     );
   }
 
   const discount =
     bundle.discount ??
     (bundle.oldPrice && bundle.price
-      ? Math.round(
-          ((bundle.oldPrice - bundle.price) /
-            bundle.oldPrice) *
-            100
-        )
+      ? Math.round(((bundle.oldPrice - bundle.price) / bundle.oldPrice) * 100)
       : 0);
 
-  return (
-    <div>
+  const price = Number(bundle.price || 0);
+  const hasOldPrice = bundle.oldPrice && bundle.oldPrice > bundle.price;
+  const total = bundle.products.length;
 
+  const separateTotal = bundle.products.reduce((sum, product) => sum + Number(product.price || 0), 0);
+  const youSave = Math.round(separateTotal - price);
 
-    
-   <div className="flex flex-col md:flex-row gap-12 p-6 relative mb-40 isolate">
+  const addLabel = isBundleOutOfStock
+    ? "Sold out"
+    : added
+      ? "Added"
+      : adding
+        ? "Adding…"
+        : allSizesSelected
+          ? "Add to bag"
+          : `Select sizes · ${selectedCount}/${total}`;
 
-      {/* ========================= */}
-      {/* IMAGE SECTION */}
-      {/* ========================= */}
-
-<div className="md:w-[60%] md:sticky md:top-0 h-[100vh] flex flex-col justify-center relative z-10">
-          <div className="flex flex-col gap-3 h-full justify-between">
-
-          <div className="flex-1 flex gap-6 relative">
-
-            <Card
-              className="
-                relative
-                overflow-hidden
-                border-0
-                flex-1
-                bg-[#f5f5f3]
-                cursor-crosshair
-              "
-              onMouseEnter={() => {
-                if (window.innerWidth < 1024) return;
-                setShowMagnifier(true);
-              }}
-              onMouseLeave={() => {
-                setShowMagnifier(false);
-              }}
-              onMouseMove={(e) => {
-                if (window.innerWidth < 1024) return;
-
-                const {
-                  left,
-                  top,
-                  width,
-                  height,
-                } = e.currentTarget.getBoundingClientRect();
-
-                const x =
-                  ((e.clientX - left) / width) * 100;
-
-                const y =
-                  ((e.clientY - top) / height) * 100;
-
-                setZoomPosition({
-                  x,
-                  y,
-                });
-              }}
-            >
-              <div
-                className="flex h-full transition-transform duration-500 ease-in-out"
-                style={{
-                  transform: `translateX(-${
-                    activeImage * 100
-                  }%)`,
-                }}
-              >
-                {images.map((img, idx) => (
-                  <img
-                    key={`${img}-${idx}`}
-                    src={img}
-                    alt={`${bundle.title}-${idx}`}
-                    className="
-                      w-full
-                      shrink-0
-                      max-h-[55vh]
-                      md:max-h-[82vh]
-                      object-cover
-                    "
-                  />
-                ))}
-              </div>
-
-              <div
-                className="
-                  absolute
-                  bottom-3
-                  right-3
-                  bg-black/70
-                  text-white
-                  px-3 py-1
-                  rounded-full
-                  text-xs
-                  md:hidden
-                "
-              >
-                {activeImage + 1}/{images.length}
-              </div>
-
-              <div className="flex justify-center gap-2 mt-3 md:hidden">
-                {images.map((_, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() =>
-                      setActiveImage(idx)
-                    }
-                    className={`h-2 rounded-full transition-all ${
-                      activeImage === idx
-                        ? "w-6 bg-black"
-                        : "w-2 bg-gray-300"
-                    }`}
-                  />
-                ))}
-              </div>
-
-              {showMagnifier && (
-                <div
-                  className="
-                    absolute
-                    z-10
-                    w-60 h-60
-                    border-2 border-black/20
-                    bg-white/20
-                    pointer-events-none
-                    shadow-lg
-                  "
-                  style={{
-                    left: `calc(${zoomPosition.x}% - 80px)`,
-                    top: `calc(${zoomPosition.y}% - 80px)`,
-                  }}
-                />
-              )}
-            </Card>
-
-            {/* Zoom */}
-          <div
-  className={`
-    hidden xl:block
-    absolute
-    left-[calc(100%+24px)]
-    top-0
-    w-[620px]
-    h-[620px]
-    overflow-hidden
-    bg-[#f5f5f3]
-    border border-gray-200
-    shadow-2xl
-    z-20
-    pointer-events-none
-    transition-all duration-300
-    ${
-      showMagnifier
-        ? "opacity-100"
-        : "opacity-0"
-    }
-  `}
->
-              <div
-                className="w-full h-full bg-no-repeat"
-                style={{
-                  backgroundImage: `url(${images[activeImage]})`,
-                  backgroundSize: "250%",
-                  backgroundPosition: `
-                    ${Math.min(
-                      Math.max(
-                        zoomPosition.x,
-                        15
-                      ),
-                      85
-                    )}%
-                    ${Math.min(
-                      Math.max(
-                        zoomPosition.y,
-                        15
-                      ),
-                      85
-                    )}%
-                  `,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Thumbnails */}
-          <div className="flex gap-2 overflow-x-auto pb-2 mt-3">
-            {images.map((img, idx) => (
-              <img
-                key={`${img}-${idx}`}
-                src={img}
-                alt={`${bundle.title}-${idx}`}
-                className={`w-20 h-20 object-cover rounded-md cursor-pointer flex-shrink-0 border transition ${
-                  activeImage === idx
-                    ? "border-black"
-                    : "border-gray-200"
-                }`}
-                onClick={() =>
-                  setActiveImage(idx)
-                }
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* ========================= */}
-      {/* DETAILS */}
-      {/* ========================= */}
-
-      <div className="md:w-[40%] flex flex-col pr-2">
-
-        <div className="flex items-center gap-2 mb-3">
-
-          {bundle.isNewBundle && (
-            <span className="px-3 py-1 rounded-full bg-black text-white text-xs font-bold tracking-wider">
-              NEW
-            </span>
-          )}
-
-          {bundle.onSale && discount > 0 && (
-            <span className="px-3 py-1 rounded-full bg-red-600 text-white text-xs font-bold tracking-wider">
-              {discount}% OFF
-            </span>
-          )}
-
-          {isBundleOutOfStock && (
-            <span className="px-3 py-1 rounded-full bg-gray-800 text-white text-xs font-bold tracking-wider">
-              SOLD OUT
-            </span>
-          )}
-        </div>
-
-        <h1 className="text-[44px] font-bold text-gray-900">
-          {bundle.title}
-        </h1>
-
-        <p className="text-[19px] text-gray-700 leading-relaxed">
-          {bundle.description ||
-            "Check out this curated bundle of products for a complete style upgrade!"}
-        </p>
-
-        {/* Price */}
-        <div className="flex items-baseline gap-3 mt-4 flex-wrap">
-
-          <span className="text-[30px] font-bold">
-            ₹ {Number(bundle.price || 0).toFixed(2)}
-          </span>
-
-          {bundle.oldPrice &&
-            bundle.oldPrice > bundle.price && (
-              <span className="text-xl line-through text-gray-500">
-                ₹{" "}
-                {Number(bundle.oldPrice).toFixed(2)}
-              </span>
-            )}
-
-          {discount > 0 && (
-            <span className="text-[21px] font-semibold text-red-600">
-              {discount}% OFF
-            </span>
-          )}
-        </div>
-
-        <span className="text-green-700 text-[19px] mt-1">
-          Inclusive of all taxes
+  const badge = (
+    <div className="absolute left-4 top-4 z-10 flex flex-wrap gap-2">
+      {bundle.isNewBundle && (
+        <span className="ed-mono bg-[var(--ed-cream)] px-3 py-1.5 text-[11px] font-bold uppercase text-[var(--ed-brown)]">
+          New
         </span>
-
-        {/* ========================= */}
-        {/* PRODUCTS */}
-        {/* ========================= */}
-
-      {/* ========================= */}
-{/* PRODUCTS / SIZE SELECTION */}
-{/* ========================= */}
-
-<div className="mt-8">
-  <div className="flex items-center justify-between mb-4">
-    <div>
-      <h2 className="text-lg font-semibold text-gray-900">
-        Choose your sizes
-      </h2>
-
-      <p className="text-sm text-gray-500 mt-1">
-        Select a size for each item in this bundle
-      </p>
+      )}
+      {bundle.onSale && discount > 0 && !isBundleOutOfStock && (
+        <span className="ed-mono bg-[var(--ed-orange)] px-3 py-1.5 text-[11px] font-bold uppercase text-white">
+          {discount}% off
+        </span>
+      )}
+      {isBundleOutOfStock && (
+        <span className="ed-mono bg-[var(--ed-brown)] px-3 py-1.5 text-[11px] font-bold uppercase text-[var(--ed-cream)]">
+          Sold out
+        </span>
+      )}
     </div>
+  );
 
-    <span className="text-xs text-gray-400">
-      {
-        Object.keys(selectedSizes).filter(
-          (id) => selectedSizes[id]
-        ).length
-      }{" "}
-      / {bundle.products.length} selected
-    </span>
-  </div>
+  const sections = [
+    {
+      id: "description",
+      title: "Description",
+      body: (
+        <p className="ed-mono text-[12px] leading-[1.8]">
+          {bundle.description ||
+            "A thoughtfully curated bundle that brings comfort, style, and quality together."}
+        </p>
+      ),
+    },
+    {
+      id: "details",
+      title: "Product details & care",
+      body: (
+        <div className="space-y-5">
+          {bundle.products.map((product) => (
+            <div key={product._id}>
+              <p className="ed-display text-lg">{product.title}</p>
 
-  <div className="space-y-4">
-    {bundle.products.map((product, index) => {
-      const sizes = getAvailableSizes(product);
-      const outOfStock = isProductOutOfStock(product);
-      const selectedSize = selectedSizes[product._id];
-
-      return (
-        <div
-          key={product._id}
-          className={`
-            rounded-2xl
-            border
-            overflow-hidden
-            transition-all
-            duration-200
-            ${
-              outOfStock
-                ? "border-gray-200 bg-gray-50"
-                : selectedSize
-                ? "border-black bg-white shadow-sm"
-                : "border-gray-200 bg-white"
-            }
-          `}
-        >
-          {/* PRODUCT HEADER */}
-          <div className="flex items-center gap-4 p-4">
-            <div className="relative w-20 h-20 shrink-0 overflow-hidden rounded-xl bg-gray-100">
-              <img
-                src={
-                  product.images?.[0] ||
-                  "/images/placeholder.png"
-                }
-                alt={product.title}
-                className={`
-                  w-full h-full object-cover
-                  ${outOfStock ? "grayscale opacity-60" : ""}
-                `}
-              />
-
-              <div className="absolute top-1.5 left-1.5">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-black text-white text-xs font-semibold">
-                  {index + 1}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex-1 min-w-0">
-              <h3 className="font-semibold text-gray-900 truncate">
-                {product.title}
-              </h3>
-
-              <p className="text-sm text-gray-500 mt-1">
-                ₹{Number(product.price || 0).toLocaleString("en-IN")}
-              </p>
-
-              {outOfStock ? (
-                <span className="inline-flex mt-2 px-2.5 py-1 rounded-full bg-red-50 text-red-600 text-xs font-medium">
-                  Out of stock
-                </span>
-              ) : selectedSize ? (
-                <span className="inline-flex mt-2 px-2.5 py-1 rounded-full bg-black text-white text-xs font-medium">
-                  Size {selectedSize}
-                </span>
-              ) : (
-                <span className="inline-flex mt-2 px-2.5 py-1 rounded-full bg-gray-100 text-gray-500 text-xs font-medium">
-                  Size required
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* SIZE AREA */}
-          {!outOfStock && (
-            <div className="border-t border-gray-100 px-4 py-4">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-medium text-gray-900">
-                  Select size
-                </span>
-
-                {selectedSize && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSizeChange(product._id, "")
-                    }
-                    className="text-xs text-gray-500 hover:text-black underline underline-offset-2"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-
-     {sizes.length > 0 ? (
-  <div className="flex flex-wrap gap-2">
-    {sizes.map((size) => {
-      const sizeName = getSizeName(size);
-      const sizeId = getSizeId(size);
-
-      const stock = Number(
-        product?.inventory?.[sizeName] ?? 0
-      );
-
-      const unavailable = stock <= 0;
-      const active = selectedSize === sizeName;
-
-      return (
-        <button
-          key={sizeId || sizeName}
-          type="button"
-          disabled={unavailable}
-          onClick={() =>
-            !unavailable &&
-            handleSizeChange(product._id, sizeName)
-          }
-          className={`
-            relative
-            min-w-[58px]
-            h-11
-            px-4
-            rounded-xl
-            border
-            text-sm
-            font-semibold
-            transition-all
-            duration-200
-            overflow-hidden
-
-            ${
-              unavailable
-                ? "border-gray-200 bg-gray-50 text-gray-400 cursor-not-allowed"
-                : active
-                ? "border-black bg-black text-white shadow-md scale-[1.02]"
-                : "border-gray-200 bg-white text-gray-800 hover:border-black hover:bg-gray-50"
-            }
-          `}
-        >
-          {sizeName}
-
-          {/* CROSS OUT UNAVAILABLE SIZE */}
-          {unavailable && (
-            <span
-              className="
-                absolute
-                left-1/2
-                top-1/2
-                w-[130%]
-                h-[1.5px]
-                bg-gray-400
-                -translate-x-1/2
-                -translate-y-1/2
-                rotate-[-45deg]
-                pointer-events-none
-              "
-            />
-          )}
-
-          {/* SELECTED INDICATOR */}
-          {active && !unavailable && (
-            <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-black border-2 border-white">
-              <span className="h-1.5 w-1.5 rounded-full bg-white" />
-            </span>
-          )}
-        </button>
-      );
-    })}
-  </div>
-) : (
-  <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 text-sm text-gray-500">
-    No sizes available for this product.
-  </div>
-)}
-            </div>
-          )}
-
-          {/* SOLD OUT */}
-          {outOfStock && (
-            <div className="border-t border-gray-200 px-4 py-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-red-600 font-medium">
-                  This item is currently unavailable
-                </span>
-
-                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                  Sold Out
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    })}
-  </div>
-</div>
-
-        <Separator className="my-6" />
-
-        {/* ========================= */}
-        {/* BUTTONS */}
-        {/* ========================= */}
-
-        <div className="flex flex-col gap-3">
-
-          <div className="flex gap-3">
-
-            <Button
-              disabled={
-                cannotAdd ||
-                !allSizesSelected
-              }
-              className="
-                w-1/2
-                flex
-                items-center
-                justify-center
-                gap-2
-                text-xl
-                py-6
-              "
-              onClick={handleAddToCart}
-            >
-              <ShoppingCart className="w-5 h-5" />
-              {isBundleOutOfStock
-                ? "Sold Out"
-                : "Add to Cart"}
-            </Button>
-
-            <Button
-              variant="outline"
-              className="
-                w-1/2
-                flex
-                items-center
-                justify-center
-                gap-2
-                border-black
-                text-black
-                hover:bg-pink-50
-                text-xl
-                py-6
-              "
-              onClick={toggleWishlist}
-              aria-pressed={wishlisted}
-            >
-              <Heart
-                className={`w-5 h-5 ${
-                  wishlisted
-                    ? "fill-black text-black"
-                    : ""
-                }`}
-              />
-              Wishlist
-            </Button>
-
-          </div>
-
-          {unavailableProduct && !isBundleOutOfStock && (
-            <p className="text-sm text-red-600">
-              {unavailableProduct.title} is out of stock, so this bundle can't be added right now.
-            </p>
-          )}
-
-          <Button
-            disabled={
-              cannotAdd ||
-              !allSizesSelected
-            }
-            variant="outline"
-            className="
-              w-full
-              flex
-              items-center
-              justify-center
-              gap-2
-              border-brand-600
-              text-brand-600
-              hover:bg-brand-50
-              text-xl
-              py-6
-            "
-          >
-            <CreditCard className="w-5 h-5" />
-            Buy Now
-          </Button>
-
-        </div>
-
-        {/* ========================= */}
-        {/* OFFERS */}
-        {/* ========================= */}
-
-        <div className="flex flex-col gap-3 mt-6">
-
-          {[
-            "EXTRA 10% OFF ON PURCHASE OF ₹ 2999",
-            "EXTRA 10% OFF ON PURCHASE OF ₹ 3299",
-          ].map((offer, idx) => (
-            <div
-              key={idx}
-              className="
-                border
-                rounded-lg
-                p-3
-                flex
-                items-center
-                gap-3
-                hover:bg-gray-50
-                transition
-              "
-            >
-              <div className="p-2 bg-brand-100 rounded-full">
-                <Gift className="w-6 h-6 text-brand-600" />
-              </div>
-
-              <p className="text-[16px] font-medium text-gray-800">
-                {offer}
-              </p>
+              <ul className="ed-mono mt-1 list-disc pl-5 text-[12px] leading-[1.8]">
+                {product.fabric && <li>Fabric: {product.fabric}</li>}
+                {product.fit && <li>Fit: {product.fit}</li>}
+                {product.care && <li>Care: {product.care}</li>}
+              </ul>
             </div>
           ))}
+        </div>
+      ),
+    },
+    {
+      id: "shipping",
+      title: "Shipping & payment",
+      body: (
+        <p className="ed-mono text-[12px] leading-[1.8]">
+          <strong>Shipping:</strong> Metros 2–4 days • Rest of India 3–6 days
+          <br />
+          <strong>Payment:</strong> Credit/Debit Cards, UPI, Net Banking &amp; Wallets.
+        </p>
+      ),
+    },
+    {
+      id: "returns",
+      title: "Return & exchange",
+      body: (
+        <p className="ed-mono text-[12px] leading-[1.8]">
+          Returns accepted only for defective or incorrect items. Exchange available within 7 days of delivery.
+          <br />
+          For support, contact <strong>urbanfits519@gmail.com</strong>.
+        </p>
+      ),
+    },
+  ];
 
+  return (
+    <div key={publicId} className="text-[var(--ed-brown)]">
+      <div className="mx-auto max-w-[1500px] px-5 pt-5 md:px-10 md:pt-8">
+        {/* breadcrumb */}
+        <div className="ed-mono ed-muted mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] uppercase md:mb-8">
+          <Link to="/" className="transition hover:text-[var(--ed-orange)]">
+            Home
+          </Link>
+          <span>/</span>
+          <Link to="/collections" className="transition hover:text-[var(--ed-orange)]">
+            Collections
+          </Link>
+          <span>/</span>
+          <span className="line-clamp-1 max-w-[50vw] text-[var(--ed-brown)]">{bundle.title}</span>
         </div>
 
-        {/* ========================= */}
-        {/* ACCORDION */}
-        {/* ========================= */}
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:gap-14">
+          {/* PHOTOS */}
+          <Gallery images={images} title={bundle.title} badge={badge} onActiveChange={setActivePhoto} />
 
-        <Accordion
-          type="single"
-          collapsible
-          className="text-xl w-full mt-6"
-        >
+          {/* BUY PANEL (the grid cell stretches so the panel can stay pinned) */}
+          <div className="lg:self-stretch">
+            <div className="lg:sticky lg:top-[112px] lg:flex lg:max-h-[calc(100svh-132px)] lg:flex-col">
+              {/* header */}
+              <div className="shrink-0">
+                <motion.div {...rise(0)} className="flex items-center justify-between">
+                  <p className="ed-eyebrow">[ Bundle · {total} items ]</p>
+                  <p className="ed-display hidden text-lg text-[var(--ed-orange)] lg:block">
+                    {String(activePhoto + 1).padStart(2, "0")}
+                    <span className="ed-muted"> / {String(images.length).padStart(2, "0")}</span>
+                  </p>
+                </motion.div>
 
-          <AccordionItem value="description">
-            <AccordionTrigger>
-              DESCRIPTION
-            </AccordionTrigger>
+                <SplitHeading
+                  as="h1"
+                  lines={[bundle.title]}
+                  delay={0.1}
+                  className="ed-display mt-3 text-[clamp(38px,4vw,68px)]"
+                />
 
-            <AccordionContent>
-              <p className="text-gray-700 text-base leading-relaxed">
-                {bundle.description ||
-                  "A thoughtfully curated bundle that brings comfort, style, and quality together."}
-              </p>
-            </AccordionContent>
-          </AccordionItem>
+                <motion.div {...rise(2)} className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="ed-mono text-3xl font-bold tracking-tight md:text-[32px]">{inr(price)}</span>
+                  {hasOldPrice && (
+                    <span className="ed-mono ed-muted text-base line-through">{inr(bundle.oldPrice)}</span>
+                  )}
+                  {discount > 0 && (
+                    <span className="ed-mono bg-[var(--ed-orange)] px-2.5 py-1 text-[11px] font-bold uppercase text-white">
+                      {discount}% off
+                    </span>
+                  )}
+                </motion.div>
+                <motion.p {...rise(3)} className="ed-mono ed-muted mt-1.5 text-[11px] leading-[1.7]">
+                  Inclusive of all taxes
+                  {youSave > 0 && (
+                    <>
+                      {" · "}
+                      <span className="font-bold text-[var(--ed-brown)]">You save ₹{youSave.toLocaleString("en-IN")} vs buying separately</span>
+                    </>
+                  )}
+                </motion.p>
 
-          <AccordionItem value="details">
-            <AccordionTrigger>
-              PRODUCT DETAILS & CARE
-            </AccordionTrigger>
+                <motion.p
+                  {...rise(4)}
+                  className="ed-mono ed-muted mt-4 line-clamp-3 text-[12px] leading-[1.8] lg:hidden lg:[@media(min-height:900px)]:block"
+                >
+                  {bundle.description ||
+                    "Check out this curated bundle of products for a complete style upgrade!"}
+                </motion.p>
 
-            <AccordionContent>
-              <div className="space-y-4">
-
-                {bundle.products.map((product) => (
-                  <div key={product._id}>
-                    <p className="font-medium text-gray-900">
-                      {product.title}
+                <motion.div {...rise(5)} className="mb-2.5 mt-5">
+                  <div className="flex items-baseline justify-between">
+                    <p className="ed-eyebrow">[ Choose your sizes ]</p>
+                    <p className="ed-mono ed-muted text-[11px]">
+                      <b className="text-[var(--ed-brown)]">{selectedCount}</b> / {total} chosen
                     </p>
-
-                    <ul className="text-gray-700 text-base list-disc pl-5 mt-1">
-                      {product.fabric && (
-                        <li>
-                          Fabric: {product.fabric}
-                        </li>
-                      )}
-
-                      {product.fit && (
-                        <li>
-                          Fit: {product.fit}
-                        </li>
-                      )}
-
-                      {product.care && (
-                        <li>
-                          Care: {product.care}
-                        </li>
-                      )}
-                    </ul>
                   </div>
-                ))}
 
+                  <div className="mt-2.5 flex gap-1.5" aria-hidden="true">
+                    {bundle.products.map((product) => (
+                      <span key={product._id} className="h-1 flex-1 overflow-hidden bg-[var(--ed-tan)]">
+                        <motion.span
+                          className="block h-full bg-[var(--ed-orange)]"
+                          initial={false}
+                          animate={{ width: selectedSizes[product._id] ? "100%" : "0%" }}
+                          transition={{ duration: 0.5, ease: EASE }}
+                        />
+                      </span>
+                    ))}
+                  </div>
+                </motion.div>
               </div>
-            </AccordionContent>
-          </AccordionItem>
 
-          <AccordionItem value="shipping">
-            <AccordionTrigger>
-              SHIPPING & PAYMENT
-            </AccordionTrigger>
+              {/* size steps: pick a size and the next piece opens (same as the bundle drawer) */}
+              <div
+                data-lenis-prevent
+                className="min-h-0 pb-1 lg:flex-1 lg:overflow-y-auto lg:pr-1 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
+              >
+                <BundleSteps
+                  products={bundle.products}
+                  sizes={selectedSizes}
+                  onSizeChange={handleSizeChange}
+                  getSizeNames={(product) => getAvailableSizes(product).map(getSizeName)}
+                  getStock={(product, name) => Number(product?.inventory?.[name] ?? 0)}
+                  isProductSoldOut={isProductOutOfStock}
+                  flashId={flashId}
+                  resetKey={bundle.publicId}
+                />
+              </div>
 
-            <AccordionContent>
-              <p className="text-gray-700 text-base">
-                <strong>Shipping:</strong>{" "}
-                Metros 2–4 days • Rest of India
-                3–6 days
-                <br />
-                <strong>Payment:</strong>{" "}
-                Credit/Debit Cards, UPI, Net
-                Banking & Wallets.
-              </p>
-            </AccordionContent>
-          </AccordionItem>
+              {/* buttons */}
+              <motion.div {...rise(7)} ref={ctaRef} className="mt-4 shrink-0 space-y-3">
+                {unavailableProduct && !isBundleOutOfStock && (
+                  <p className="ed-mono text-[12px] font-bold text-[var(--ed-orange)]">
+                    {unavailableProduct.title} is out of stock, so this bundle can't be added right now.
+                  </p>
+                )}
 
-          <AccordionItem value="returns">
-            <AccordionTrigger>
-              RETURN & EXCHANGE
-            </AccordionTrigger>
+                <div className="flex items-stretch gap-3">
+                  <button
+                    type="button"
+                    disabled={cannotAdd || adding}
+                    onClick={() => (allSizesSelected ? handleAddToCart() : flashMissing())}
+                    className="ed-btn !h-14 flex-1 !gap-2.5"
+                  >
+                    {added ? <Check size={17} /> : <ShoppingBag size={17} />}
+                    {addLabel}
+                  </button>
 
-            <AccordionContent>
-              <p className="text-gray-700 text-base">
-                Returns accepted only for
-                defective or incorrect items.
-                Exchange available within 7
-                days of delivery.
-                <br />
-                For support, contact{" "}
-                <strong>
-                  urbanfits519@gmail.com
-                </strong>.
-              </p>
-            </AccordionContent>
-          </AccordionItem>
-
-        </Accordion>
-
+                  <button
+                    type="button"
+                    onClick={toggleWishlist}
+                    aria-pressed={wishlisted}
+                    aria-label={wishlisted ? "Remove from wishlist" : "Add to wishlist"}
+                    className="flex h-14 w-14 shrink-0 items-center justify-center border border-[var(--ed-brown)] transition hover:border-[var(--ed-orange)] hover:text-[var(--ed-orange)]"
+                  >
+                    <motion.span
+                      key={String(wishlisted)}
+                      initial={{ scale: 0.6 }}
+                      animate={{ scale: 1 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 15 }}
+                    >
+                      <Heart size={19} className={wishlisted ? "fill-[var(--ed-orange)] text-[var(--ed-orange)]" : ""} />
+                    </motion.span>
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          </div>
+        </div>
       </div>
-      </div>
-<RelatedProducts
-  type="bundle"
-  publicId={publicId}
-/>
 
-<RecentlyViewed currentProduct={bundle}  type="bundle" />
+      {/* WHAT'S INSIDE */}
+      <section className="mx-auto mt-20 max-w-[1500px] px-5 md:mt-32 md:px-10">
+        <div className="mb-10 flex items-end justify-between gap-6">
+          <div>
+            <p className="ed-eyebrow mb-5">[ Inside the bundle ]</p>
+            <SplitHeading
+              lines={["What you", "get"]}
+              className="ed-display text-[clamp(38px,5vw,84px)]"
+            />
+          </div>
+          <span className="ed-display flex h-12 min-w-12 items-center justify-center bg-[var(--ed-orange)] px-3 text-2xl text-white">
+            {total}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6 lg:grid-cols-4">
+          {bundle.products.map((product, i) => (
+            <motion.div
+              key={product._id}
+              initial={{ opacity: 0, y: 48 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "0px 0px -8% 0px" }}
+              transition={{ duration: 0.8, ease: EASE, delay: (i % 4) * 0.07 }}
+            >
+              <Link to={`/product/${product.publicId}`} className="group block">
+                <div className="ed-cut-tr relative aspect-[3/4] overflow-hidden bg-[var(--ed-tan)]">
+                  <img
+                    src={product.images?.[0] || "/images/placeholder.png"}
+                    alt={product.title}
+                    loading="lazy"
+                    className="ed-tint h-full w-full object-cover transition-transform duration-[900ms] ease-out group-hover:scale-105"
+                  />
+                  <span className="ed-mono absolute left-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ed-brown)] text-[11px] font-bold text-[var(--ed-cream)]">
+                    {i + 1}
+                  </span>
+                </div>
+                <p className="ed-display mt-4 line-clamp-2 text-[clamp(18px,1.6vw,24px)] transition-colors group-hover:text-[var(--ed-orange)]">{product.title}</p>
+                <p className="ed-mono mt-1.5 text-[12px]">
+                  <b>₹{Number(product.price || 0).toLocaleString("en-IN")}</b>
+                  {selectedSizes[product._id] && (
+                    <span className="ed-panel ml-2 px-2 py-0.5 text-[11px] font-bold">
+                      Size {selectedSizes[product._id]}
+                    </span>
+                  )}
+                </p>
+              </Link>
+            </motion.div>
+          ))}
+        </div>
+      </section>
+
+      {/* DETAILS */}
+      <section className="mx-auto mt-20 max-w-[1500px] px-5 pb-20 md:mt-32 md:px-10 md:pb-28">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20">
+          <div>
+            <p className="ed-eyebrow mb-5">[ The details ]</p>
+            <SplitHeading
+              lines={["Everything", "you need", "to know"]}
+              className="ed-display text-[clamp(38px,5vw,84px)]"
+            />
+
+            <div className="mt-10 space-y-3">
+              <p className="ed-eyebrow mb-2 flex items-center gap-2">
+                <Gift size={16} /> Offers for you
+              </p>
+              {OFFERS.map((offer) => (
+                <motion.div
+                  key={offer}
+                  initial={{ opacity: 0, y: 30 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.7, ease: EASE }}
+                  className="ed-panel-line flex items-center gap-4 p-4 transition hover:border-[var(--ed-orange)] md:p-5"
+                >
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center bg-[var(--ed-orange)] text-white">
+                    <Gift className="h-5 w-5" />
+                  </span>
+                  <p className="ed-display text-[19px] leading-[1.05]">{offer}</p>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+
+          <PdpAccordion sections={sections} />
+        </div>
+      </section>
+
+      <RelatedProducts type="bundle" publicId={publicId} />
+
+      <RecentlyViewed currentProduct={bundle} type="bundle" />
+
+      <BundleBuyBar
+        show={!ctaVisible && !cannotAdd}
+        image={images[0]}
+        title={bundle.title}
+        price={inr(price)}
+        progress={allSizesSelected ? "All sizes chosen" : `${selectedCount}/${total} sizes`}
+        onAdd={() =>
+          allSizesSelected
+            ? handleAddToCart()
+            : ctaRef.current?.scrollIntoView({ behavior: "smooth", block: "center" })
+        }
+        added={added}
+        disabled={adding}
+        label={allSizesSelected ? (added ? "Added" : "Add to bag") : "Choose sizes"}
+      />
     </div>
   );
 }

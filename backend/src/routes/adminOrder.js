@@ -234,7 +234,7 @@ router.patch(
       }
 
       const actor =
-        req.user?._id || null;
+        req.user?.id || null;
 
       const order =
         await Order.findOne({
@@ -505,6 +505,86 @@ router.post(
       return res.status(500).json({
         success: false,
         message: "Failed to send email",
+      });
+    }
+  }
+);
+
+// =====================================================
+// ADD INTERNAL NOTE
+// POST /api/admin/orders/:publicOrderId/notes
+// =====================================================
+
+router.post(
+  "/:publicOrderId/notes",
+  requireAuth,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const {
+        publicOrderId,
+      } = req.params;
+
+      const note =
+        typeof req.body?.note === "string"
+          ? req.body.note.trim()
+          : "";
+
+      if (!note) {
+        return res.status(400).json({
+          success: false,
+          message: "Note cannot be empty",
+        });
+      }
+
+      if (note.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Note must be 1000 characters or less",
+        });
+      }
+
+      const updated =
+        await Order.findOneAndUpdate(
+          {
+            publicOrderId,
+          },
+          {
+            $push: {
+              adminNotes: {
+                note,
+                by: req.user.id,
+                at: new Date(),
+              },
+            },
+          },
+          {
+            new: true,
+          }
+        ).lean();
+
+      if (!updated) {
+        return res.status(404).json({
+          success: false,
+          message: "Order not found",
+        });
+      }
+
+      return res.json({
+        success: true,
+        message: "Note added",
+        order: updated,
+      });
+    } catch (error) {
+      console.error(
+        "addOrderNote error:",
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: "Failed to add note",
       });
     }
   }

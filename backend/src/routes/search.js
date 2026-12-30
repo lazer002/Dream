@@ -65,8 +65,10 @@ router.get("/products", async (req, res) => {
           $meta: "textScore",
         },
 
+        publicId: 1, // product links use publicId (/product/:publicId)
         title: 1,
         price: 1,
+        oldPrice: 1,
         images: 1,
         category: 1,
         sku: 1,

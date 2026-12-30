@@ -6,8 +6,11 @@ import mongoSanitize from 'express-mongo-sanitize'
 import cors from 'cors'
 import morgan from 'morgan'
 import cookieParser from 'cookie-parser'
+import compression from 'compression'
+import mongoose from 'mongoose'
 import os from 'os'
 import { connectToDatabase } from './utils/db.js'
+import { closeRedis, redisStatus } from './utils/redis.js'
 import authRouter from './routes/auth.js'
 import productsRouter from './routes/products.js'
 import cartRouter from './routes/cart.js'
@@ -30,6 +33,8 @@ import newsletter from './routes/newsletter.js'
 import contect from './routes/contect.js'
 import productRequestRouter from './routes/product-request.js'
 import inventoryRouter from "./routes/inventory.js";
+import couponsRouter from "./routes/coupons.js";
+import adminCouponsRouter from "./routes/adminCoupons.js";
 import { apiLimiter } from './middleware/rateLimit.js'
 
 const app = express()
@@ -73,6 +78,8 @@ app.use(cors({
 /*                             PARSERS & LOGGING                               */
 /* -------------------------------------------------------------------------- */
 app.use("/api/orders/webhook", express.raw({ type: "application/json", limit: "1mb" }));
+// gzip JSON responses (product lists are large); skips tiny bodies and already-compressed content
+app.use(compression())
 app.use(express.json({ limit: "200kb" }))
 app.use(express.urlencoded({ extended: false, limit: "200kb" }))
 app.use(cookieParser())
@@ -93,10 +100,16 @@ app.use('/api', apiLimiter)
 /*                                 ROUTES                                      */
 /* -------------------------------------------------------------------------- */
 
+// Health check for the load balancer / uptime monitor: 503 when MongoDB is not connected.
+// Redis is reported but never fails the check (it is only a cache).
 app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    service: 'dream-shop-backend'
+  const mongo = mongoose.connection.readyState === 1
+
+  res.status(mongo ? 200 : 503).json({
+    ok: mongo,
+    service: 'dream-shop-backend',
+    mongo: mongo ? 'up' : 'down',
+    redis: redisStatus()
   })
 })
 
@@ -112,6 +125,8 @@ app.use("/api/bundles", bundleRoutes)
 app.use('/api/admin/orders', adminOrdersRouter)
 app.use('/api/admin/bundles', adminBundleRouter)
 app.use('/api/admin/products', adminProductRouter)
+app.use('/api/admin/coupons', adminCouponsRouter)
+app.use('/api/coupons', couponsRouter)
 app.use('/api', publicRouter)
 app.use('/api/wishlist', wishlistRouter)
 app.use('/api/returns', returnsRouter)
@@ -170,13 +185,52 @@ function getLocalExternalIP() {
   return 'localhost'
 }
 
+let server = null
+
 connectToDatabase().then(() => {
-  app.listen(port, () => {
+  server = app.listen(port, () => {
     const localIP = getLocalExternalIP()
     console.log(`API running on: http://${localIP}:${port}`)
     console.log(`Also accessible on localhost:${port}`)
   })
+
+  // Behind nginx / a load balancer: keep idle connections open longer than the proxy does (nginx/ALB default 60s),
+  // otherwise Node closes them first and the proxy returns random 502s. headersTimeout must be larger.
+  server.keepAliveTimeout = 65 * 1000
+  server.headersTimeout = 66 * 1000
+  // no request may hold a connection forever (slow-client protection; generous for admin image uploads)
+  server.requestTimeout = 120 * 1000
 }).catch((err) => {
   console.error('Failed to start server:', err)
   process.exit(1)
 })
+
+/* -------------------------------------------------------------------------- */
+/*              GRACEFUL SHUTDOWN (pm2 reload / deploy / container stop)       */
+/* -------------------------------------------------------------------------- */
+
+let shuttingDown = false
+
+async function shutdown(signal) {
+  if (shuttingDown) return
+  shuttingDown = true
+
+  console.log(`${signal} received: finishing in-flight requests...`)
+
+  // hard stop if something hangs
+  setTimeout(() => process.exit(1), 15 * 1000).unref()
+
+  try {
+    // stop accepting new connections; wait for running requests (orders / payments) to finish
+    if (server) await new Promise((resolve) => server.close(resolve))
+    await mongoose.disconnect()
+    await closeRedis()
+  } catch (err) {
+    console.error('Error during shutdown:', err.message)
+  }
+
+  process.exit(0)
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => shutdown('SIGINT'))

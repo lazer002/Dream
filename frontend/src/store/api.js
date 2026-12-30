@@ -112,6 +112,7 @@ export const api = createApi({
    "Inventory",
    "AdminStats",
     "Returns",
+    "Coupons",
   ],
 
   keepUnusedDataFor: 300,
@@ -1258,6 +1259,41 @@ deleteUser: builder.mutation({
 }),
 
 //======================================================
+// admin discount codes (coupons)
+// ======================================================
+getAdminCoupons: builder.query({
+  query: () => "/admin/coupons",
+  transformResponse: (response) => response?.coupons || [],
+  providesTags: [{ type: "Coupons", id: "LIST" }],
+}),
+
+createAdminCoupon: builder.mutation({
+  query: (body) => ({
+    url: "/admin/coupons",
+    method: "POST",
+    body,
+  }),
+  invalidatesTags: [{ type: "Coupons", id: "LIST" }],
+}),
+
+updateAdminCoupon: builder.mutation({
+  query: ({ id, ...body }) => ({
+    url: `/admin/coupons/${id}`,
+    method: "PUT",
+    body,
+  }),
+  invalidatesTags: [{ type: "Coupons", id: "LIST" }],
+}),
+
+deleteAdminCoupon: builder.mutation({
+  query: (id) => ({
+    url: `/admin/coupons/${id}`,
+    method: "DELETE",
+  }),
+  invalidatesTags: [{ type: "Coupons", id: "LIST" }],
+}),
+
+//======================================================
 // admin categories
 // ======================================================
 getAdminCategories: builder.query({
@@ -1693,6 +1729,12 @@ useDeleteBundleMutation,
   useGetUsersQuery,
 useUpdateUserRoleMutation,
 useDeleteUserMutation,
+
+// admin discount codes
+useGetAdminCouponsQuery,
+useCreateAdminCouponMutation,
+useUpdateAdminCouponMutation,
+useDeleteAdminCouponMutation,
 
 // admin categories
 useCreateCategoryMutation,

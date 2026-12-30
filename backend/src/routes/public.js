@@ -8,12 +8,14 @@ import dotenv from 'dotenv'
 import { optionalAuth, requireAuth } from '../middleware/auth.js' // new middleware
 import { Product } from '../models/Product.js'
 import { Bundle } from "../models/Bundle.js";
+import { cacheResponse } from '../utils/cache.js'
+import { READ_PREF } from '../utils/readPreference.js'
 dotenv.config()
 const router = express.Router()
 
-router.get('/categories', async (req, res) => {
+router.get('/categories', cacheResponse({ ttl: 60 }), async (req, res) => {
     try {
-        const categories = await Category.find({})
+        const categories = await Category.find({}).read(READ_PREF)
         res.json({ categories })
     } catch (error) {
         console.error('Error fetching categories:', error)
@@ -96,6 +98,7 @@ router.post("/upload/image", uploadLimiter, optionalAuth, singleImage("file"), a
 
 router.get(
   "/products/:publicId/related",
+  cacheResponse({ ttl: 60 }),
   optionalAuth,
   async (req, res) => {
     try {
@@ -103,6 +106,7 @@ router.get(
         publicId: req.params.publicId,
       })
         .select("_id category")
+        .read(READ_PREF)
         .lean();
 
       if (!product) {
@@ -123,6 +127,7 @@ router.get(
         )
         .sort({ createdAt: -1 })
         .limit(8)
+        .read(READ_PREF)
         .lean();
 
       res.json({
@@ -148,14 +153,15 @@ router.get(
 
 router.get(
   "/bundles/:publicId/related",
+  cacheResponse({ ttl: 60 }),
   optionalAuth,
   async (req, res) => {
     try {
-      console.log('✌️publicId --->', req.params.publicId);
       const bundle = await Bundle.findOne({
         publicId: req.params.publicId,
       })
         .select("_id category")
+        .read(READ_PREF)
         .lean();
 
 
@@ -177,6 +183,7 @@ router.get(
         )
         .sort({ createdAt: -1 })
         .limit(8)
+        .read(READ_PREF)
         .lean();
 
       res.json({

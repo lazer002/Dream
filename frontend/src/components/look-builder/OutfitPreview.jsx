@@ -1,4 +1,5 @@
-import { X } from "lucide-react";
+import { Fragment } from "react";
+import { Plus, X } from "lucide-react";
 
 export default function OutfitPreview({
   products,
@@ -7,7 +8,7 @@ export default function OutfitPreview({
 }) {
   if (!products.length) {
     return (
-      <div className="mt-6 h-24 rounded-2xl border border-dashed border-neutral-300 flex items-center justify-center text-sm text-neutral-400">
+      <div className="ed-mono mt-6 h-24 border border-dashed border-[var(--ed-brown)] flex items-center justify-center text-[11px] ed-muted">
         Select products to build your look
       </div>
     );
@@ -28,72 +29,74 @@ export default function OutfitPreview({
   return (
     <div className="mt-6">
       <div className="flex items-center justify-between mb-3">
-        <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">
-          {products.length} Selected
+        <p className="ed-eyebrow ed-muted">
+          [ {products.length} SELECTED ]
         </p>
       </div>
 
-      <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide">
-        {products.slice(0, 6).map((product) => (
-          <div
-            key={product._id}
-            className="relative shrink-0"
-          >
-            <img
-              src={product.images?.[0]}
-              alt={product.title}
-              className="
-                w-16
-                h-16
-                rounded-xl
-                object-cover
-                border
-                border-neutral-200
-                bg-neutral-100
-              "
-            />
+      <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
+        {products.slice(0, 6).map((product, i) => (
+          <Fragment key={product._id}>
+            {i > 0 && (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ed-orange)] text-white">
+                <Plus className="h-3 w-3" />
+              </span>
+            )}
 
-            <button
-              onClick={() =>
-                removeProduct(product._id)
-              }
-              className="
-                absolute
-                top-5
-                right-5
-                w-5
-                h-5
-                rounded-full
-                bg-black
-                text-white
-                flex
-                items-center
-                justify-center
-                shadow-md
-                hover:scale-110
-                transition
-              "
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </div>
+            <div className="relative shrink-0">
+              <div
+                className={`h-20 w-16 overflow-hidden bg-[var(--ed-tan)] ${
+                  i % 2 ? "ed-cut-br" : "ed-cut-bl"
+                }`}
+              >
+                <img
+                  src={product.images?.[0]}
+                  alt={product.title}
+                  className="ed-tint h-full w-full object-cover"
+                />
+              </div>
+
+              <button
+                onClick={() =>
+                  removeProduct(product._id)
+                }
+                aria-label={`Remove ${product.title}`}
+                className="
+                  absolute
+                  top-1
+                  right-1
+                  w-5
+                  h-5
+                  bg-[var(--ed-orange)]
+                  text-white
+                  flex
+                  items-center
+                  justify-center
+                  hover:bg-[var(--ed-brown)]
+                  transition
+                "
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </Fragment>
         ))}
 
         {products.length > 6 && (
           <div
             className="
+              ed-mono
               w-16
-              h-16
-              rounded-xl
+              h-20
               border
-              border-neutral-200
+              ed-hair
               flex
               items-center
               justify-center
               text-xs
               font-bold
               shrink-0
-              bg-white
+              bg-[var(--ed-cream)]
             "
           >
             +{products.length - 6}
